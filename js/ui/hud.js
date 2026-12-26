@@ -45,14 +45,16 @@ export class Hud {
     this.cv = h('canvas', { width: 528, height: 372, 'aria-label': 'Minimapa' }); this.g = this.cv.getContext('2d');
     this.sta = h('i'); this.bat = h('i'); this.batBox = h('div', { class: 'bar bat', title: 'Batería e-Bicing' }, this.bat); this.staBox = h('div', { class: 'bar', title: 'Stamina' }, this.sta); this.bars = h('div', { class: 'bars solo' }, this.staBox, this.batBox); this.batBox.style.display = 'none';
     this.street = h('b', {}, 'Sant Andreu'); this.sub = h('span', {}); this.clock = h('div', { class: 'clock' }); this.bal = h('div', { class: 'bal' }); this.mode = h('div', { class: 'mode' }, 'PHOTOREAL OSM'); this.timeName = h('span', {}); this.viewName = h('span', {}, 'Cámara');
-    this.kmh = h('b', {}, '0'); this.ride = h('small'); this.speed = h('div', { class: 'speed' }, this.kmh, h('em', {}, 'km/h'), this.ride); this.prompt = h('div', { class: 'prompt glass live' }); this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); this.dot = h('div', { class: 'dot' });
+    this.kmh = h('b', {}, '0'); this.ride = h('small'); this.pass = h('div', { class: 'pass', role: 'status' }); this.chain = 0; this.chainT = 0; this.speed = h('div', { class: 'speed' }, this.pass, this.kmh, h('em', {}, 'km/h'), this.ride); this.prompt = h('div', { class: 'prompt glass live' }); this.toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); this.dot = h('div', { class: 'dot' });
     this.el = h('div', { class: 'hud' }, h('div', { class: 'map' }, this.cv, this.bars), h('div', { class: 'street' }, this.street, this.sub),
       h('div', { class: 'top' }, this.clock, this.bal, this.mode, h('div', { class: 'keys' }, h('kbd', {}, 'T'), this.timeName, h('kbd', {}, 'V'), this.viewName, h('kbd', {}, 'M'), 'Movi')), this.speed, this.prompt, this.toasts, this.dot, this.attrib = h('div', { class: 'attrib' }, '© OpenStreetMap contributors'));
     root.append(this.el);
-    bus.on(EV.TOAST, (d) => this.toast(d)); bus.on(EV.VISUAL_MODE, ({ mode, label }) => { this.mode.textContent = label; this.attrib.textContent = `${mode === 'osm' ? '' : 'Imágenes © Google, '}© OpenStreetMap contributors · ICGC`; }); bus.on(EV.GPS_ROUTE_SET, (d) => this.#route(d));
+    bus.on(EV.VEHICLE_PASSED, (d) => this.#overtake(d)); bus.on(EV.BUMP, ({ kerb }) => { if (!kerb) this.chain = 0; }); bus.on(EV.TOAST, (d) => this.toast(d)); bus.on(EV.VISUAL_MODE, ({ mode, label }) => { this.mode.textContent = label; this.attrib.textContent = `${mode === 'osm' ? '' : 'Imágenes © Google, '}© OpenStreetMap contributors · ICGC`; }); bus.on(EV.GPS_ROUTE_SET, (d) => this.#route(d));
     bus.on(EV.TIME_OF_DAY_CHANGED, ({ preset }) => { this.timeName.textContent = preset.label; this.clockShown = preset.clock; }); bus.on(EV.CAMERA_CHANGED, ({ view }) => { this.viewName.textContent = view === 'first' ? 'Primera persona' : 'Tercera persona'; this.dot.classList.toggle('on', view === 'first'); });
     this.timeName.textContent = TIME_PRESETS[state.timeIndex].label; this.viewName.textContent = 'Tercera persona'; this.clockShown = TIME_PRESETS[state.timeIndex].clock;
   }
+  /** Adelantamientos encadenados: se pierden al chocar o tras 12 s sin adelantar. */
+  #overtake({ oncoming, gap }) { if (oncoming) return; this.chain++; this.chainT = 12; this.pass.textContent = `${gap < 0.55 ? 'Por los pelos' : 'Adelantado'}${this.chain > 1 ? ` ×${this.chain}` : ''}`; this.pass.classList.remove('on'); void this.pass.offsetWidth; this.pass.classList.add('on'); }
   show() { this.el.classList.add('on'); }
   toast({ text, kind = 'info', ms = 3600 }) { const t = h('div', { class: `toast glass ${kind}` }, text); this.toasts.append(t); while (this.toasts.children.length > 4) this.toasts.firstChild.remove(); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 380); }, ms); }
 
@@ -89,7 +91,7 @@ export class Hud {
 
   #set(k, el, v) { if (this.last[k] !== v) { this.last[k] = v; el.textContent = v; } }
   update(dt) {
-    const p = state.player; this.clockShown = (this.clockShown + dt / 2) % 1440; state.clock = this.clockShown; this.t -= dt; if (this.t > 0) return; this.t = 1 / 30; this.frame = (this.frame || 0) + 1;
+    const p = state.player; this.clockShown = (this.clockShown + dt / 2) % 1440; state.clock = this.clockShown; this.t -= dt; if (this.t > 0) return; this.t = 1 / 30; if (this.chainT > 0 && (this.chainT -= 1 / 30) <= 0) this.chain = 0; this.frame = (this.frame || 0) + 1;
     if (this.frame % 6 === 0) this.#trackRoute(); this.#minimap();
     const m = Math.floor(this.clockShown); this.#set('clock', this.clock, `${String((m / 60) | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`); this.#set('bal', this.bal, formatEuro(state.balance)); this.#set('street', this.street, p.street || 'Sant Andreu'); const r = state.route; this.sub.className = r ? 'gps' : ''; this.#set('sub', this.sub, r ? `${r.target.label} a ${Math.round(r.length)} m` : 'Sant Andreu del Palomar, 08030');
     this.sta.style.width = `${p.stamina}%`; this.staBox.classList.toggle('warn', p.stamina < 20); const e = state.bike?.type === 'electric'; this.batBox.style.display = e ? '' : 'none'; this.bars.classList.toggle('solo', !e); if (e) { this.bat.style.width = `${state.bike.battery}%`; this.batBox.classList.toggle('warn', state.bike.battery < 15); }

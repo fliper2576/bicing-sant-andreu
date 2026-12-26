@@ -16,6 +16,7 @@ export const EV = Object.freeze({
   BELL: 'BELL',                                 // { x, z }
   HORN: 'HORN',                                 // { x, z, kind }
   STEP: 'STEP',                                 // { run }
+  VEHICLE_PASSED: 'VEHICLE_PASSED',             // { x, z, kind, gap, side, oncoming, rel }
   BUMP: 'BUMP',                                 // { strength }
   PHOTOS_READY: 'PHOTOS_READY',                 // { photos }
   // Red Bicing -> resto

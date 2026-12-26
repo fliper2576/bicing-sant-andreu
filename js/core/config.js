@@ -122,13 +122,15 @@ export const BIKE = Object.freeze({
   radius: 0.42, wheelRadius: 0.335, wheelbase: 1.12, eye: 1.58, mass: 98, gravity: 9.81, drag: 0.34, rolling: 0.0075,
   // La velocidad en llano nunca pasa de 25 km/h; cuesta abajo el tope sube con la pendiente hasta 30.
   limit: 25 / 3.6, downhill: 5 / 3.6, downhillGrade: 0.03,
-  mechanical: { power: 330, sprintPower: 680, maxSpeed: 25 / 3.6, steer: 2.5, drain: 3.4 },
-  electric: { power: 620, sprintPower: 1150, maxSpeed: 25 / 3.6, steer: 2.15, drainKm: 2.6, turboKm: 5.2 },
+  mechanical: { power: 430, cruise: 0.92, sprintPower: 680, maxSpeed: 25 / 3.6, steer: 2.5, drain: 3.4 },
+  electric: { power: 760, cruise: 1, sprintPower: 1150, maxSpeed: 25 / 3.6, steer: 2.15, drainKm: 2.6, turboKm: 5.2 },
   brake: 4.6, skidBrake: 6.8,
 });
 
 // Tarifas orientativas del abono anual de tarifa plana de Bicing (consulta bicing.barcelona).
 export const TARIFF = Object.freeze({ mechFirst: 0, elecFirst: 0.35, mechExtra: 0.70, elecExtra: 0.90, startBalance: 20 });
+// Tráfico mientras se va en bici (m/s): los coches del mismo sentido van más lentos que la bici para poder adelantarlos.
+export const TRAFFIC = Object.freeze({ slowest: 2.9, fastest: 4.3, bus: 2.8, oncoming: 8.3, giveWay: 0.7, near: 62, far: 165, spacing: 19, ahead: 6 });
 export const CO2_KG_PER_KM = 0.12; // coche urbano medio
 
 export const FLEET = Object.freeze({ stations: 558, bikes: 8000, electricRatio: 0.625, meanBikes: 14.3 });

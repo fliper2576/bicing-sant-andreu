@@ -77,6 +77,7 @@ No leas `data/sant-andreu.json` (2,9 MB): su formato está documentado en `tools
 | `STATIONS_READY` / `STATION_UPDATED` | Dev B | `{ stations }` / `{ station }` |
 | `LIVE_STATUS` | Dev B | `{ live, city: { stations, bikes, electric }, at }` |
 | `BELL`, `HORN`, `STEP`, `BUMP`, `NFC` | Ambos | `{}`, `{ x, z, kind }`, `{ run }`, `{ strength }`, `{}` |
+| `VEHICLE_PASSED` | Dev A | `{ x, z, kind, gap, side, oncoming, rel }`: la bici adelanta a un coche o se cruza con él |
 | `GAME_STARTED`, `PHONE_TOGGLED` | main / Dev B | `{}`, `{ open }` |
 | `QUALITY_CHANGED` | Dev B | `{ quality }` |
 | `TOAST` | Ambos | `{ text, kind: 'info' \| 'ok' \| 'warn', ms? }` |
@@ -89,6 +90,8 @@ No leas `data/sant-andreu.json` (2,9 MB): su formato está documentado en `tools
 ## Velocidad
 
 En llano o subida la bici nunca pasa de 25 km/h; en bajada el tope sube con la pendiente hasta 30 (`BIKE.limit`, `BIKE.downhill`). La sensación de rapidez sale de la cámara, el desenfoque y el viento, no de mover la bici más deprisa que el velocímetro.
+
+**Adelantar:** mientras se va en bici, los coches del mismo sentido circulan a 10-15 km/h (`TRAFFIC` en `config.js`), se apartan si hay sitio y se reciclan por delante del ciclista para que siempre haya a quién adelantar. Sin tocar la dirección, la bici se alinea sola con la calle.
 
 ## Rendimiento
 

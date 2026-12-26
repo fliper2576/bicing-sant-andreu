@@ -20,6 +20,7 @@ export class PlayerAndBike {
     this.#avatar(); this.#input();
     bus.on(EV.BIKE_UNLOCKED, (d) => this.#mountBike(d));
     bus.on(EV.BIKE_DOCKED, (d) => this.#leaveBike(d));
+    bus.on(EV.VEHICLE_PASSED, ({ gap, oncoming, side }) => { const k = clamp(1.25 - gap * 0.6, 0.2, 1); this.gust = side * k; if (!oncoming) { this.punch = Math.max(this.punch, 0.45 + k * 0.4); this.stamina = Math.min(100, this.stamina + 5); } });
     bus.on(EV.PHONE_TOGGLED, ({ open }) => { if (open) { this.keys.clear(); document.exitPointerLock?.(); } });
   }
 
@@ -118,7 +119,7 @@ export class PlayerAndBike {
     if (throttle) { P = boost && !this.exhausted && !flat ? S.sprintPower : S.power; if (flat) P = 120; if (!e && this.exhausted) P *= 0.6; }
     // tope duro: 25 km/h en llano o subida; en bajada crece con la pendiente hasta 30
     const bonus = BIKE.downhill * clamp(-slope / BIKE.downhillGrade, 0, 1), cap = BIKE.limit + bonus;
-    const max = Math.min(cap, (flat ? 4.4 : S.maxSpeed) * (boost ? 1 : e ? 0.92 : 0.80) + bonus), taper = clamp((max - this.speed) / 0.9, 0, 1);
+    const max = Math.min(cap, (flat ? 4.4 : S.maxSpeed) * (boost ? 1 : S.cruise) + bonus), taper = clamp((max - this.speed) / 0.9, 0, 1);
     const surf = this.city.surfaceAt(this.pos.x, this.pos.z), soft = surf === 3 ? 4.5 : surf === 4 ? 3 : surf === 1 ? 1.5 : 1;
     let F = (P * taper) / Math.max(this.speed, 1.15) - BIKE.drag * this.speed * this.speed - BIKE.rolling * soft * BIKE.mass * BIKE.gravity * Math.sign(this.speed) - BIKE.mass * BIKE.gravity * slope;
     this.brakeRamp = damp(this.brakeRamp || 0, brake || skid ? 1 : 0, 7, dt);
@@ -130,7 +131,10 @@ export class PlayerAndBike {
     const v = this.speed, av = Math.abs(v);
     // dirección: el ángulo máximo se estrecha con la velocidad para limitar la inclinación a ~32°
     const input = clamp(this.#k('KeyA') - this.#k('KeyD') - Math.sign(T.x) * Math.abs(T.x) ** 1.4, -1, 1), maxLat = Math.tan(0.56) * BIKE.gravity, dMax = Math.min(0.62, Math.atan((maxLat * BIKE.wheelbase) / Math.max(av * av, 0.8)));
-    this.steer = damp(this.steer, input * dMax, S.steer * (input ? 2.3 : 3.4), dt);
+    this.steer = damp(this.steer, input * dMax, S.steer * (input ? 3.6 : 4.6), dt);
+    // sin tocar la dirección, la bici se endereza sola con la calle: así basta un toque para adelantar y volver
+    this.laneT = (this.laneT || 0) - dt; if (this.laneT <= 0) { this.laneT = 0.12; const n = this.city.nearestEdge(this.pos.x, this.pos.z, (q) => q.drive || q.cls === 'cycleway' || q.cls === 'living_street'); this.laneA = null; if (n && n.d < n.e.hw + 4) { const a = this.city.along(n.e, n.s), f = Math.cos(this.heading) * a.tx - Math.sin(this.heading) * a.tz < 0 ? -1 : 1, b = this.city.along(n.e, clamp(n.s + f * v * 0.6, 0, n.e.len)); this.laneA = Math.atan2(-b.tz * f, b.tx * f); } }
+    if (this.laneA !== null && v > 2 && !skid) { const off = wrapAngle(this.laneA - this.heading); this.laneK = damp(this.laneK || 0, Math.abs(input) < 0.08 && Math.abs(off) < 0.55 ? 1 : 0, Math.abs(input) < 0.08 ? 3 : 20, dt); this.heading = wrapAngle(this.heading + off * this.laneK * (1 - Math.exp(-2.4 * dt))); }
     let yawRate = (v * Math.tan(this.steer)) / BIKE.wheelbase;
     // derrape: la rueda trasera bloqueada pierde agarre lateral
     const slide = skid && av > 2.2; this.drift = damp(this.drift, slide ? clamp(yawRate * 0.42, -0.62, 0.62) : 0, slide ? 4.5 : 5.5, dt); if (slide) yawRate *= 1.4;
@@ -146,7 +150,8 @@ export class PlayerAndBike {
       const into = -(h.x * hit.nx + h.z * hit.nz) * Math.sign(v || 1), k = clamp(into, 0, 1);
       if (k * av > 1.6 && this.t - (this.bumpT || -9) > 0.4) { this.bumpT = this.t; this.bump = Math.min(1, av / 6); bus.emit(EV.BUMP, { strength: this.bump }); }
       const tang = h.x * -hit.nz + h.z * hit.nx; if (k < 0.85 && av > 0.5) this.heading = wrapAngle(this.heading + wrapAngle(Math.atan2(-(hit.nx * Math.sign(tang)), -hit.nz * Math.sign(tang)) - this.heading) * Math.min(1, 5 * dt));
-      this.speed *= 1 - Math.min(1, k * k * 14 * dt + (k > 0.8 ? 0.35 : 0));
+      const push = hit.vx === undefined ? 0 : Math.max(0, h.x * hit.vx + h.z * hit.vz); // contra un coche en marcha se pierde ventaja, no todo el impulso
+      this.speed = Math.max(Math.min(this.speed, push), this.speed * (1 - Math.min(1, k * k * 14 * dt + (k > 0.8 ? 0.35 : 0))));
     }
     const run = Math.hypot(this.pos.x - ox, this.pos.z - oz);
     if (state.ride) state.ride.distance += run;
@@ -187,14 +192,14 @@ export class PlayerAndBike {
     this.bump = damp(this.bump, 0, 6, dt);
     const d = dir(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch - (riding && !first ? this.rush * 0.03 : 0)) + clamp(grade(this.pos.x, this.pos.z, this.yaw), -0.12, 0.12) * 0.9; let shake = this.bump * 0.05 * Math.sin(this.t * 60) + (this.skidding || 0) * 0.006 * Math.sin(this.t * 90);
     // Sensación de velocidad: la velocidad es la real; lo que cambia es la óptica (campo de visión, cámara baja, temblor y estelas)
-    const kph = v * 3.6; this.rush = damp(this.rush, riding ? clamp((kph - 7) / 18, 0, 1.25) : 0, 3.2, dt); this.punch = damp(this.punch, 0, 2.2, dt);
+    const kph = v * 3.6; this.rush = damp(this.rush, riding ? clamp((kph - 5) / 17, 0, 1.25) : 0, 3.2, dt); this.punch = damp(this.punch, 0, 2.2, dt); this.gust = damp(this.gust || 0, 0, 3.2, dt); const sway = this.calm ? 0 : this.gust * Math.sin(this.t * 13) * 0.022; // golpe de aire del coche rebasado
     const R = this.rush, tall = c.aspect < 1 ? 14 : 0; shake += this.calm ? 0 : R * R * 0.011 * (Math.sin(this.t * 47) + Math.sin(this.t * 71.3) * 0.7);
-    this.fov = damp(this.fov || 58, (first ? 70 + R * 24 : riding ? 58 + R * 32 : 56 + v) + tall + this.punch * 9, 4.5, dt); if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
+    this.fov = damp(this.fov || 58, (first ? 70 + R * 21 : riding ? 58 + R * 28 : 56 + v) + tall + this.punch * 9, 4.5, dt); if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
     this.human.mesh.visible = !first || riding;
     if (first) {
       const h = dir(this.heading), bob = riding ? 0 : Math.sin(this.human.phase * Math.PI * 4) * 0.022 * clamp(this.speed / 1.6, 0, 1.4), f = riding ? 0.17 : 0.09, ey = riding ? BIKE.eye : PLAYER.eye;
       c.position.set(this.pos.x + h.x * f - Math.sin(this.heading) * Math.sin(this.lean) * -1.2, this.pos.y + ey * (riding ? Math.cos(this.lean) : 1) + bob + shake, this.pos.z + h.z * f - Math.cos(this.heading) * Math.sin(this.lean) * -1.2);
-      c.up.set(0, 1, 0); c.lookAt(c.position.x + d.x * cp, c.position.y + sp, c.position.z + d.z * cp); if (riding) c.rotateZ(-this.lean * 0.45);
+      c.up.set(0, 1, 0); c.lookAt(c.position.x + d.x * cp, c.position.y + sp, c.position.z + d.z * cp); if (riding) c.rotateZ(-this.lean * 0.45 + sway);
       this.camInit = false; return;
     }
     const side = riding ? 0.24 : 0.46, hgt = riding ? 1.46 - this.rush * 0.42 : 1.52, D = this.dist * (riding ? 1 - this.rush * 0.30 + this.punch * 0.12 : 1 + v * 0.01);
@@ -207,7 +212,7 @@ export class PlayerAndBike {
     if (!this.camInit) { this.camPos.set(goal.x, goal.y, goal.z); this.camInit = true; }
     const q = 1 - Math.exp(-(this.camK < 0.9 ? 30 : 17) * dt); this.camPos.x += (goal.x - this.camPos.x) * q; this.camPos.y += (goal.y - this.camPos.y) * q; this.camPos.z += (goal.z - this.camPos.z) * q;
     c.position.copy(this.camPos); c.position.y += shake; c.up.set(0, 1, 0);
-    c.lookAt(px + d.x * cp * 6, py + sp * 6, pz + d.z * cp * 6); if (riding) c.rotateZ(-this.lean * (0.12 + this.rush * 0.20));
+    c.lookAt(px + d.x * cp * 6, py + sp * 6, pz + d.z * cp * 6); if (riding) c.rotateZ(-this.lean * (0.12 + this.rush * 0.20) + sway);
     this.human.mesh.visible = this.camPos.distanceTo(new THREE.Vector3(this.pos.x, py, this.pos.z)) > 0.62;
   }
 

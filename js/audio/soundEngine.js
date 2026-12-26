@@ -6,7 +6,7 @@ export class SoundEngine {
   constructor() {
     this.volume = 0.8; this.ctx = null; this.click = 0; this.bird = 2; this.dist = 6;
     bus.on(EV.NFC, () => this.nfc()); bus.on(EV.BIKE_UNLOCKED, () => this.clack(1)); bus.on(EV.BIKE_DOCKED, () => { this.clack(0.8); setTimeout(() => this.nfc(true), 260); });
-    bus.on(EV.BELL, () => this.bell()); bus.on(EV.HORN, (d) => this.horn(d)); bus.on(EV.STEP, ({ run }) => this.step(run)); bus.on(EV.BUMP, ({ strength }) => this.thud(strength)); bus.on(EV.RIDE_REJECTED, () => this.tone([220, 175], 0.12, 'square', 0.05));
+    bus.on(EV.BELL, () => this.bell()); bus.on(EV.HORN, (d) => this.horn(d)); bus.on(EV.STEP, ({ run }) => this.step(run)); bus.on(EV.VEHICLE_PASSED, (d) => this.whoosh(d)); bus.on(EV.BUMP, ({ strength }) => this.thud(strength)); bus.on(EV.RIDE_REJECTED, () => this.tone([220, 175], 0.12, 'square', 0.05));
     bus.on(EV.PHONE_TOGGLED, ({ open }) => this.tone(open ? [660, 990] : [880, 590], 0.05, 'sine', 0.05));
   }
   start() {
@@ -31,6 +31,12 @@ export class SoundEngine {
   bell() { if (!this.ctx) return; for (const [t, k] of [[0, 1], [0.15, 0.8]]) for (const [f, a, d] of [[2093, 0.15, 1.3], [3322, 0.09, 0.9], [5240, 0.05, 0.5], [6790, 0.025, 0.3]]) this.#osc(f * (1 + Math.random() * 0.002), 'sine', a * k, 0.002, d, t); }
   horn({ x, z, kind }) { if (!this.ctx) return; const d = Math.hypot(x - state.player.x, z - state.player.z), v = clamp(0.20 * (1 - d / 90), 0, 0.2); if (v <= 0) return; for (const f of kind === 'bus' ? [185, 233, 311] : [392, 494]) this.#osc(f, 'sawtooth', v * 0.5, 0.012, kind === 'bus' ? 0.65 : 0.34); }
   step(run) { if (!this.ctx) return; this.#burst(run ? 420 : 300, 0.9, run ? 0.13 : 0.07, 0.055, 'lowpass'); this.#burst(2400, 1.2, 0.012, 0.03); }
+  /** Aire desplazado al rebasar un coche o cruzarse con él, en el oído de ese lado. */
+  whoosh({ gap, side, rel, kind }) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime, k = clamp(1.3 - gap * 0.45, 0.25, 1) * (kind === 'bus' ? 1.3 : 1), d = clamp(2.6 / Math.max(rel, 2), 0.22, 0.8), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner?.();
+    s.buffer = this.white; fl.type = 'bandpass'; fl.Q.value = 0.7; fl.frequency.setValueAtTime(500 + rel * 90, t); fl.frequency.exponentialRampToValueAtTime(240, t + d); s.connect(fl).connect(g); if (pan) { pan.pan.value = side * 0.7; g.connect(pan).connect(this.master); } else g.connect(this.master);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32 * k, t + d * 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.start(0, Math.random() * 2, d + 0.1);
+  }
   thud(k) { if (!this.ctx) return; this.#osc(110, 'sine', 0.35 * k, 0.002, 0.14, 0, 48); this.#burst(900, 0.8, 0.16 * k, 0.07); }
   #chirp() { const base = 2700 + Math.random() * 1900, n = 2 + ((Math.random() * 4) | 0); for (let i = 0; i < n; i++) this.#osc(base * (1 + Math.random() * 0.12), 'sine', 0.010 + Math.random() * 0.010, 0.012, 0.055, i * 0.11, base * (0.8 + Math.random() * 0.5)); }
 

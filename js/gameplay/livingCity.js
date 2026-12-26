@@ -1,6 +1,6 @@
 // [Dev A] Ciudad viva: tráfico IA sobre el grafo real de calles, semáforos sincronizados y peatones.
 import * as THREE from 'three';
-import { clamp, damp, rng, wrapAngle } from '../core/config.js';
+import { TRAFFIC, clamp, damp, rng, wrapAngle } from '../core/config.js';
 import { bus, state, EV } from '../core/eventBus.js';
 import { buildCar, buildBus, buildLights, carMaterial, CAR_COLORS } from './vehicleModels.js';
 import { buildHumanBase, dress, Human, humanMaterial, randomLook } from './humanRig.js';
@@ -85,14 +85,38 @@ export class LivingCity {
     });
   }
 
+  /** Calles que el ciclista tiene por delante: [{ e, rev, from, s0 }], siguiendo siempre lo más recto. */
+  #scanRoad(px, pz) {
+    const C = this.city, P = state.player, n = C.nearestEdge(px, pz, (e) => e.drive && WEIGHT[e.cls]); this.road = []; if (!n || n.d > 14) return;
+    let e = n.e, a = C.along(e, n.s), rev = a.tx * Math.cos(P.heading) - a.tz * Math.sin(P.heading) < 0, dist = -(rev ? e.len - n.s : n.s);
+    for (let i = 0; i < 14 && dist < TRAFFIC.far; i++) {
+      this.road.push({ e, rev, from: dist }); dist += e.len; const k = rev ? -1 : 1, q = C.along(e, rev ? 0 : e.len); let best = 0.35, nx = null;
+      for (const l of C.adj[rev ? e.a : e.b]) { if (l.e === e || !l.e.drive || !WEIGHT[l.e.cls]) continue; const b = C.along(l.e, l.rev ? l.e.len : 0), m = l.rev ? -1 : 1, dot = (b.tx * q.tx + b.tz * q.tz) * m * k; if (dot > best) { best = dot; nx = l; } }
+      if (!nx) break; e = nx.e; rev = !!nx.rev;
+    }
+  }
+  #place2(c, e, rev, s, off, v) {
+    const p = this.city.along(e, rev ? e.len - s : s), k = rev ? -1 : 1, hx = p.tx * k, hz = p.tz * k, x = p.x - hz * off, z = p.z + hx * off;
+    Object.assign(c, { on: true, e, rev, s, off, v, x, z, h: Math.atan2(-hz, hx), next: null, stuck: 0, lane: this.R(), side: 0, behind: false, front: false }); c.next = this.#pick(c); return true;
+  }
+  /** En bici, los coches reciclados aparecen lejos y por delante, para que siempre haya a quién adelantar. */
+  #spawnAhead(c, px, pz) {
+    for (let t = 0; t < 8; t++) {
+      const D = TRAFFIC.near + this.R() * (TRAFFIC.far - TRAFFIC.near), r = this.road.find((q) => D >= q.from && D < q.from + q.e.len); if (!r || (c.kind.id === 'bus' && WEIGHT[r.e.cls] < 5)) continue;
+      const against = r.e.drive === 3 ? this.R() < 0.3 : !(r.e.drive & (r.rev ? 2 : 1)), rev = against ? !r.rev : r.rev, s = against ? r.e.len - (D - r.from) : D - r.from, p = this.city.along(r.e, rev ? r.e.len - s : s);
+      if (Math.hypot(p.x - px, p.z - pz) < TRAFFIC.near * 0.8 || this.cars.some((o) => o.on && Math.hypot(o.x - p.x, o.z - p.z) < TRAFFIC.spacing)) continue;
+      return this.#place2(c, r.e, rev, s, this.#off(r.e, rev), 3.5);
+    }
+    return false;
+  }
+
   #spawn(c, px, pz, first) {
-    const C = this.city;
+    const C = this.city; if (this.riding && this.road?.length && this.R() < 0.8 && this.#spawnAhead(c, px, pz)) return true;
     for (let tries = 0; tries < 26; tries++) {
       const e = this.drive[(this.R() * this.drive.length) | 0]; if (this.R() * 7 > WEIGHT[e.cls] || (c.kind.id === 'bus' && WEIGHT[e.cls] < 5)) continue;
       const s = this.R() * (e.len - 8) + 4, p = C.along(e, s), d = Math.hypot(p.x - px, p.z - pz); if (d > 240 || d < (first ? 22 : 95)) continue;
       const rev = e.drive === 3 ? this.R() < 0.5 : false; if (this.cars.some((o) => o.on && Math.hypot(o.x - p.x, o.z - p.z) < 13)) continue;
-      const k = rev ? -1 : 1, off = this.#off(e, rev), hx = p.tx * k, hz = p.tz * k;
-      Object.assign(c, { on: true, e, rev, s: rev ? e.len - s : s, off, v: 4, x: p.x - hz * off, z: p.z + hx * off, h: Math.atan2(-hz, hx), next: null, stuck: 0, lane: this.R() }); c.next = this.#pick(c); return true;
+      return this.#place2(c, e, rev, rev ? e.len - s : s, this.#off(e, rev), 4);
     }
     return false;
   }
@@ -108,24 +132,47 @@ export class LivingCity {
   /** Punto del recorrido a una distancia por delante, encadenando con la arista siguiente. */
   #ahead(c, d) {
     let s = c.s + d, e = c.e, rev = c.rev, off = c.off; if (s > e.len && c.next) { s -= e.len; e = c.next.e; rev = c.next.rev; off = this.#off(e, rev, c.lane); s = Math.min(s, e.len); }
-    const p = this.city.along(e, rev ? e.len - s : s), k = rev ? -1 : 1; return { x: p.x - p.tz * k * off, z: p.z + p.tx * k * off, tx: p.tx * k, tz: p.tz * k };
+    off += c.side || 0; const p = this.city.along(e, rev ? e.len - s : s), k = rev ? -1 : 1; return { x: p.x - p.tz * k * off, z: p.z + p.tx * k * off, tx: p.tx * k, tz: p.tz * k };
+  }
+
+  /** Hueco (m) que el coche puede apartarse hacia un lado sin tocar bordillo ni coches aparcados. */
+  #room(c, sg, hx, hz) {
+    const e = c.e, kerb = (sg > 0) !== !!c.rev ? e.kr : e.kl, free = (kerb ?? e.hw) - sg * c.off - c.kind.w - 0.1;
+    for (const g of [TRAFFIC.giveWay, 0.45, 0.22]) { if (g > free) continue; const o = sg * (g + c.kind.w - 0.3) - (c.side || 0); let ok = true; for (const f of [-c.kind.half, 0, c.kind.half, c.kind.half + 4]) if (this.city.collide({ x: c.x + hx * f - hz * o, z: c.z + hz * f + hx * o }, 0.3)) { ok = false; break; } if (ok) return g; }
+    return 0;
+  }
+  /** Relación con el ciclista: ceder paso al que viene por detrás y avisar cuando se cruzan o lo adelantan. */
+  #rider(c, dt, P, hx, hz, same) {
+    const dx = P.x - c.x, dz = P.z - c.z, f = dx * hx + dz * hz, l = -dx * hz + dz * hx, H = c.kind.half; let want = 0;
+    if (Math.abs(f) < 32 && Math.abs(l) < 5) {
+      if (f > (same ? -20 : -H) && f < (same ? H + 2 : 24) && P.speed > 1.5) { const sg = Math.abs(l) < 0.3 ? 1 : -Math.sign(l); c.roomT = (c.roomT || 0) - dt; if (c.roomT <= 0 || c.roomS !== sg) { c.roomT = 0.25; c.roomS = sg; c.room = this.#room(c, sg, hx, hz); } want = sg * c.room; }
+      if (Math.abs(f) < H + 0.4) c.gap = Math.min(c.gap ?? 9, Math.abs(l) - c.kind.w - 0.34);
+      const done = same ? c.behind && f > H + 0.4 : c.front && f < -H; if (done && P.speed > 1.5) bus.emit(EV.VEHICLE_PASSED, { x: c.x, z: c.z, kind: c.kind.id, gap: Math.max(0, c.gap ?? 3), side: Math.sign(l) * (same ? -1 : 1), oncoming: !same, rel: same ? P.speed - c.v : P.speed + c.v });
+      if (same) { if (f < -H - 0.2) { c.behind = true; c.gap = 9; } else if (f > H + 0.4) c.behind = false; c.front = false; } else { if (f > H + 0.2) { c.front = true; c.gap = 9; } else if (f < -H) c.front = false; c.behind = false; }
+    } else c.behind = c.front = false;
+    c.side = damp(c.side || 0, want, want ? 2.4 : 0.9, dt); return { f, l };
   }
 
   #drive(dt, px, pz) {
+    this.riding = state.player.mode === 'bike'; this.flow = damp(this.flow || 0, this.riding ? 1 : 0, 1.2, dt); this.roadT = (this.roadT || 0) - dt; if (this.riding && this.roadT <= 0) { this.roadT = 0.5; this.#scanRoad(px, pz); this.nAhead = this.cars.filter((c) => c.on && this.road.some((r) => r.e === c.e && r.rev === c.rev)).length; }
+    const Fx = Math.cos(state.player.heading), Fz = -Math.sin(state.player.heading);
     const P = state.player, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), col = new THREE.Color();
     for (const c of this.cars) {
       const S = c.kind; if (!c.on) { c.wait -= dt; if (c.wait <= 0) { if (!this.#spawn(c, px, pz, this.t < 2)) c.wait = 0.6; } if (!c.on) continue; }
       let target = SPEED[c.e.cls] || 6; if (S.id === 'bus') target *= 0.82;
-      const a = this.#ahead(c, 5 + c.v * 0.9), hx = Math.cos(c.h), hz = -Math.sin(c.h), turn = 1 - Math.max(0, a.tx * hx + a.tz * hz); target = Math.min(target, 11 / (1 + turn * 7));
+      const a = this.#ahead(c, 5 + c.v * 0.9), hx = Math.cos(c.h), hz = -Math.sin(c.h), turn = 1 - Math.max(0, a.tx * hx + a.tz * hz), along = hx * Fx + hz * Fz, same = along > 0.4;
+      if (this.flow > 0.02) { const cap = along > -0.4 ? (S.id === 'bus' ? TRAFFIC.bus : TRAFFIC.slowest + c.lane * (TRAFFIC.fastest - TRAFFIC.slowest)) : TRAFFIC.oncoming; target += (Math.min(target, cap) - target) * this.flow; }
+      const rider = this.riding && Math.abs(along) > 0.4 ? this.#rider(c, dt, P, hx, hz, same) : null; if (!rider) c.side = damp(c.side || 0, 0, 0.9, dt); target = Math.min(target, 11 / (1 + turn * 7));
       let gap = 99, who = null; const see = 7 + c.v * 1.9;
       const check = (x, z, r, tag) => { const dx = x - c.x, dz = z - c.z, f = dx * hx + dz * hz, l = Math.abs(-dx * hz + dz * hx); if (f > 0 && f < see + S.half + r && l < S.w + r + 0.28 + f * 0.012) { const g = f - S.half - r; if (g < gap) { gap = g; who = tag; } } };
       for (const o of this.cars) if (o !== c && o.on && Math.abs(o.x - c.x) < 34 && Math.abs(o.z - c.z) < 34) { const u = o.kind.half - o.kind.w; for (const w of [-u, 0, u]) check(o.x + Math.cos(o.h) * w, o.z - Math.sin(o.h) * w, o.kind.w, 'car'); }
-      check(P.x, P.z, P.mode === 'bike' ? 0.6 : 0.42, 'player'); for (const h of this.peds) if (h.on && Math.abs(h.x - c.x) < 24 && Math.abs(h.z - c.z) < 24) check(h.x, h.z, 0.35, 'ped');
+      // al ciclista que va al lado no se le frena encima: solo cuenta si está de verdad en la trayectoria
+      if (!rider || Math.abs(rider.l) < S.w + (rider.f < S.half + 3 ? 0.3 : 0.55)) check(P.x, P.z, P.mode === 'bike' ? 0.5 : 0.42, 'player'); for (const h of this.peds) if (h.on && Math.abs(h.x - c.x) < 24 && Math.abs(h.z - c.z) < 24) check(h.x, h.z, 0.35, 'ped');
       const sg = this.sig.get(`${c.e.id}:${c.rev ? 0 : 1}`) || this.sig.get(`${c.e.id}:${c.rev ? 1 : 0}`), node = c.rev ? c.e.a : c.e.b;
       if (sg && this.#inbound(c, node)) { const l = this.#light(sg.phase, sg.off), rest = c.e.len - Math.min(c.e.len * 0.5, 7) - c.s - S.half; if (rest > -1.5 && (l === 2 || (l === 1 && rest > c.v * 0.8)) && rest < gap) { gap = Math.max(0, rest); who = 'light'; } }
       const safe = Math.sqrt(Math.max(0, 2 * 3.6 * (gap - (who === 'light' ? 0.3 : 1.5)))); target = Math.min(target, safe);
       const hard = who === 'player' && gap < 1.5 + c.v * 0.85 && c.v > 1.6, dv = target - c.v; c.v = Math.max(0, c.v + clamp(dv * 2.2, hard ? -9.5 : -5.5, 2.3) * dt); c.brake = dv < -0.4 || c.v < 0.2;
-      if (who === 'player' && gap < 7 && (hard || c.v < 0.4)) { c.honk = (c.honk || 0) - dt; if (c.honk <= 0 && this.hornT <= 0) { bus.emit(EV.HORN, { x: c.x, z: c.z, kind: S.id }); c.honk = hard ? 2.5 : 5 + this.R() * 4; this.hornT = 0.8; } } else c.honk = Math.max(0.15, (c.honk || 0) - dt * 0.2);
+      if (who === 'player' && gap < 7 && (hard || c.v < 0.4) && !(same && P.speed > c.v + 0.5)) { c.honk = (c.honk || 0) - dt; if (c.honk <= 0 && this.hornT <= 0) { bus.emit(EV.HORN, { x: c.x, z: c.z, kind: S.id }); c.honk = hard ? 2.5 : 5 + this.R() * 4; this.hornT = 0.8; } } else c.honk = Math.max(0.15, (c.honk || 0) - dt * 0.2);
       c.stuck = c.v < 0.15 && who !== 'light' && who !== 'player' ? c.stuck + dt : 0;
       c.s += c.v * dt;
       if (c.s >= c.e.len) { if (!c.next) { c.on = false; c.wait = 1; this.#hide(c); continue; } c.s -= c.e.len; c.e = c.next.e; c.rev = c.next.rev; c.off = this.#off(c.e, c.rev, c.lane); c.next = this.#pick(c); }
@@ -133,7 +180,7 @@ export class LivingCity {
       const t = this.#ahead(c, S.half * 0.7 + c.v * 0.32), fx = c.x + hx * S.half * 0.6, fz = c.z + hz * S.half * 0.6, want = Math.atan2(-(t.z - (c.z - hz * S.half * 0.4)), t.x - (c.x - hx * S.half * 0.4)), r = clamp(wrapAngle(want - c.h), -1, 1);
       void fx; void fz; c.h = wrapAngle(c.h + r * Math.min(1, dt * (0.5 + c.v * 0.55)));
       const w = this.#ahead(c, 0), pull = 1 - Math.exp(-(0.6 + c.v * 0.28) * dt); c.x += Math.cos(c.h) * c.v * dt; c.z -= Math.sin(c.h) * c.v * dt; c.x += (w.x - c.x) * pull; c.z += (w.z - c.z) * pull;
-      const d = Math.hypot(c.x - px, c.z - pz); if (d > 285 || c.stuck > 14 && d > 45) { c.on = false; c.wait = this.R(); this.#hide(c); continue; }
+      const d = Math.hypot(c.x - px, c.z - pz); if (d > 285 || (this.riding && d > 75 && P.speed > 3 && ((c.x - px) * Fx + (c.z - pz) * Fz < -40 || (this.road.length && this.nAhead < TRAFFIC.ahead && !this.road.some((r) => r.e === c.e)))) || c.stuck > 14 && d > 45) { c.on = false; c.wait = this.R(); this.#hide(c); continue; }
       const y = this.city.dynamicHeight ? this.city.heightAt(c.x, c.z) : this.city.surfaceAt(c.x, c.z) === 0 ? 0 : 0.13; c.y = damp(c.y ?? y, y, 9, dt); c.pitch = damp(c.pitch || 0, clamp(-dv * 0.004, -0.012, 0.02), 5, dt);
       q.setFromEuler(new THREE.Euler(0, c.h, c.pitch * (dv < 0 ? -1 : 0.6), 'YXZ')); m.compose(v.set(c.x, c.y, c.z), q, one); for (const o of [S.body, S.front, S.rear]) o.setMatrixAt(c.i, m);
       S.rear.setColorAt(c.i, c.brake ? col.setRGB(5, 0.10, 0.06) : col.setRGB(0.35 + state.night * 1.5, 0.015, 0.01));
@@ -150,7 +197,7 @@ export class LivingCity {
     for (const c of this.cars) {
       if (!c.on || Math.abs(c.x - p.x) > 8 || Math.abs(c.z - p.z) > 8) continue;
       const hx = Math.cos(c.h), hz = -Math.sin(c.h), dx = p.x - c.x, dz = p.z - c.z, f = dx * hx + dz * hz, l = -dx * hz + dz * hx, a = c.kind.half + r, b = c.kind.w + r; if (Math.abs(f) >= a || Math.abs(l) >= b) continue;
-      const lat = b - Math.abs(l) < a - Math.abs(f), nx = lat ? -hz * Math.sign(l || 1) : hx * Math.sign(f || 1), nz = lat ? hx * Math.sign(l || 1) : hz * Math.sign(f || 1), d = lat ? b - Math.abs(l) : a - Math.abs(f); p.x += nx * d; p.z += nz * d; hit = { nx, nz };
+      const lat = b - Math.abs(l) < a - Math.abs(f), nx = lat ? -hz * Math.sign(l || 1) : hx * Math.sign(f || 1), nz = lat ? hx * Math.sign(l || 1) : hz * Math.sign(f || 1), d = lat ? b - Math.abs(l) : a - Math.abs(f); p.x += nx * d; p.z += nz * d; hit = { nx, nz, vx: hx * c.v, vz: hz * c.v };
     }
     for (const h of this.peds) { const dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz), m = r + 0.24; if (h.on && d < m && d > 1e-4) { p.x += (dx / d) * (m - d) * 0.6; p.z += (dz / d) * (m - d) * 0.6; h.dodge = { x: -dx / d, z: -dz / d, t: 0.7 }; } }
     return hit;
