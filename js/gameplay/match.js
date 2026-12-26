@@ -4,14 +4,15 @@ import { MATCH, clamp, rng, store, STORAGE } from '../core/config.js';
 import { bus, state, EV } from '../core/eventBus.js';
 import { Rival } from './rivals.js';
 
-const BOTS = [{ name: 'Nil', color: '#5bc8ff', nerve: 420, pace: 6.5 }, { name: 'Laia', color: '#ffd24d', nerve: 750, pace: 6.75 }, { name: 'Pau', color: '#8dff8a', nerve: 260, pace: 6.3 }, { name: 'Aina', color: '#d79bff', nerve: 1100, pace: 6.85 }];
+const BOTS = [{ name: 'Nil', color: '#5bc8ff' }, { name: 'Laia', color: '#ffd24d' }, { name: 'Pau', color: '#8dff8a' }, { name: 'Aina', color: '#d79bff' }];
+const AIMS = [1.35, 1.15, 0.95, 0.75]; // a cuántos puntos aspira cada bot respecto a ti; se reparten al azar en cada partida
 const LEVELS = [18, 60, 110]; // calor que hace falta para cada nivel de búsqueda
 
 export class Match {
   /** net (red Bicing) lo inyecta main.js: lend, matchMode, botDock, stations. */
   constructor(scene, city, life, me, net) {
     Object.assign(this, { scene, city, life, me, net }); this.R = rng(Date.now() & 0xffff); this.riders = []; this.cops = []; this.pool = [];
-    this.M = state.match = { on: false, phase: 'off', t: 0, frozen: false, riders: [], cops: [], me: null, best: Number(store.getItem(STORAGE.best)) || 0 };
+    this.M = state.match = { on: false, phase: 'off', t: 0, frozen: false, riders: [], cops: [], me: null, best: Number(store.getItem(STORAGE.best)) || 0, level: clamp(Number(store.getItem(STORAGE.level) ?? MATCH.level), 0, 1) };
     bus.on(EV.MATCH_START, () => this.start()); bus.on(EV.MATCH_LEAVE, () => this.leave());
     bus.on(EV.VEHICLE_PASSED, ({ gap, oncoming }) => { const r = this.M.me; if (r && this.M.phase === 'play') this.#pass(r, gap, oncoming); });
     bus.on(EV.BUMP, ({ strength, kerb }) => { const r = this.M.me; if (this.M.phase === 'play' && r && !kerb && strength > 0.35 && r.mult > 1) { r.mult = 1; bus.emit(EV.INFRACTION, { kind: 'crash', label: 'Golpe: multiplicador perdido', points: 0, mult: 1 }); } });
@@ -20,21 +21,22 @@ export class Match {
 
   // ------------------------------------------------------------ Inicio y final
   #rider(o) { return { id: '', name: '', color: '#fff', bot: null, me: false, x: 0, z: 0, h: 0, v: 0, riding: true, carry: 0, banked: 0, mult: 1, chainT: 0, heat: 0, level: 0, grab: 0, freeze: 0, trail: [], dist: 0, stats: { reds: 0, passes: 0, wrong: 0, close: 0, banks: 0, busts: 0, best: 0 }, ...o }; }
-  /** Tramo de salida: calle ancha con tráfico, cerca del centro del barrio y sin obstáculos en la calzada. */
+  /** Tramo de salida: la calle con tráfico y sin obstáculos en la calzada que quede más cerca de ti. */
   #startLine() {
-    const C = this.city, L = C.edges.filter((e) => e.drive && ['secondary', 'tertiary'].includes(e.cls) && e.len > 70 && e.hw > 2.6);
-    for (let k = 0; k < 60; k++) { const e = L[(this.R() * L.length) | 0], rev = e.drive === 2, s = 14, at = (d) => { const p = C.along(e, rev ? e.len - s - d : s + d), m = rev ? -1 : 1; return { x: p.x, z: p.z, tx: p.tx * m, tz: p.tz * m }; }, p = at(0); if (Math.hypot(p.x - 100, p.z + 100) > 520) continue; let ok = true; for (const d of [0, 5, 10, 20]) for (const o of [-1.1, 0, 1.1]) { const q = at(d); if (C.collide({ x: q.x - q.tz * o, z: q.z + q.tx * o }, 0.4)) ok = false; } if (ok) return at; }
-    const p = { ...this.me.pos }; return (d) => ({ x: p.x + d, z: p.z, tx: 1, tz: 0 });
+    const C = this.city, P = this.me.pos, far = (e) => { const p = C.along(e, e.len / 2); return Math.hypot(p.x - P.x, p.z - P.z); };
+    const L = C.edges.filter((e) => e.drive && ['secondary', 'tertiary'].includes(e.cls) && e.len > 70 && e.hw > 2.6).map((e) => [far(e), e]).sort((a, b) => a[0] - b[0]);
+    for (const [, e] of L.slice(0, 80)) { const rev = e.drive === 2, s = 14, at = (d) => { const p = C.along(e, rev ? e.len - s - d : s + d), m = rev ? -1 : 1; return { x: p.x, z: p.z, tx: p.tx * m, tz: p.tz * m }; }; let ok = true; for (const d of [0, 5, 10, 20]) for (const o of [-1.1, 0, 1.1]) { const q = at(d); if (C.collide({ x: q.x - q.tz * o, z: q.z + q.tx * o }, 0.4)) ok = false; } if (ok) return at; }
+    const p = { ...P }; return (d) => ({ x: p.x + d, z: p.z, tx: 1, tz: 0 });
   }
   start() {
-    const M = this.M, at = this.#startLine(); this.#clearCops(); bus.emit(EV.GPS_ROUTE_SET, null);
-    this.riders = [this.#rider({ id: 'me', name: 'Tú', color: '#ff7a9c', me: true }), ...BOTS.map((b, i) => { this.bodies ||= []; const body = this.bodies[i] ||= new Rival(this.scene, this.city, { name: b.name, color: b.color, seed: i + 2 }); return this.#rider({ id: `bot${i}`, name: b.name, color: b.color, body, bot: { nerve: b.nerve * (0.75 + this.R() * 0.6), pace: b.pace, path: null, goal: null, wait: 0 } }); })];
+    const M = this.M, at = this.#startLine(); this.#clearCops(); bus.emit(EV.GPS_ROUTE_SET, null); const aims = [...AIMS].sort(() => this.R() - 0.5);
+    this.riders = [this.#rider({ id: 'me', name: 'Tú', color: '#ff7a9c', me: true }), ...BOTS.map((b, i) => { this.bodies ||= []; const body = this.bodies[i] ||= new Rival(this.scene, this.city, { name: b.name, color: b.color, seed: i + 2 }); return this.#rider({ id: `bot${i}`, name: b.name, color: b.color, body, bot: { aim: aims[i], skill: M.level, nerve: 400, pace: 6.4, lane: 0.7, path: null, wait: 0 } }); })];
     this.riders.forEach((r, i) => { const q = at(i ? 1.2 + ((i - 1) >> 1) * 3 : 0), o = i ? (i % 2 ? 1.15 : -1.15) : 0, x = q.x - q.tz * o, z = q.z + q.tx * o, h = Math.atan2(-q.tz, q.tx); if (r.me) { this.me.place(x, z, h); this.net.lend({ x, z }, h); } else r.body.put(x, z, h); Object.assign(r, { x, z, h }); });
     const c = at(6); this.life.clear(c.x, c.z, 34); this.life.riders = this.riders.filter((r) => r.bot); this.net.matchMode(true);
     Object.assign(M, { on: true, phase: 'count', t: MATCH.seconds, count: 3.4, frozen: true, riders: this.riders, cops: this.cops, me: this.riders[0], ranking: null, siren: 0 }); bus.emit(EV.MATCH_STARTED, { riders: this.riders });
   }
   #finish() {
-    const M = this.M, me = M.me; this.#clearCops(); const ranking = this.#ranking(); M.phase = 'end'; M.frozen = true; M.siren = 0; M.lost = me.carry; M.record = me.banked > M.best; if (M.record) { M.best = me.banked; store.setItem(STORAGE.best, String(me.banked)); }
+    const M = this.M, me = M.me; this.#clearCops(); const ranking = this.#ranking(); M.phase = 'end'; M.frozen = true; M.siren = 0; M.lost = me.carry; M.record = me.banked > M.best; const place = ranking.indexOf(me); M.level = clamp(M.level + (place === 0 ? 0.16 : place === 1 ? -0.04 : -0.1), 0, 1); store.setItem(STORAGE.level, M.level.toFixed(2)); if (M.record) { M.best = me.banked; store.setItem(STORAGE.best, String(me.banked)); }
     bus.emit(EV.GPS_ROUTE_SET, null); bus.emit(EV.MATCH_ENDED, { ranking, me, record: M.record, best: M.best });
   }
   leave() { const M = this.M; if (!M.on) return; this.#clearCops(); for (const r of this.riders) r.body?.show(false); this.life.riders = []; Object.assign(M, { on: false, phase: 'off', frozen: false, riders: [], me: null, siren: 0 }); this.riders = []; this.net.matchMode(false); bus.emit(EV.GPS_ROUTE_SET, null); }
@@ -84,7 +86,7 @@ export class Match {
       const T = r.trail; if (!T.length) { c.leaving = 1; continue; } if (B.s < T[0].s) B.s = T[0].s;
       // en los sitios donde el ciclista se la ha jugado, la policía tiene que frenar
       for (const p of T) if (p.risk && p.s > c.seen && p.s <= B.s + 1) { c.slow = Math.max(c.slow, 1.5); } c.seen = Math.max(c.seen, B.s); c.slow -= dt;
-      const gap = T.at(-1).s - B.s, speed = c.slow > 0 ? 4.6 : MATCH.copSpeed + r.level * 0.22 + clamp((gap - 90) * 0.05, 0, 3);
+      const gap = T.at(-1).s - B.s, speed = c.slow > 0 ? 4.6 : (MATCH.copSpeed + r.level * 0.22) * (r.bot ? 1 - 0.16 * r.bot.skill : 1) + clamp((gap - 90) * 0.05, 0, 3); // un bot bueno se escapa mejor
       B.follow(dt, d < 9 && T.length > 1 ? [{ x: B.x, z: B.z, s: B.s }, { x: r.x + Math.cos(r.h) * r.v * 0.3, z: r.z - Math.sin(r.h) * r.v * 0.3, s: B.s + Math.max(d, 0.5) }] : T, d < 2 ? Math.min(speed, r.v + 0.4) : speed, this.life.cars, 0);
       if (d < 9) B.s = Math.min(Math.max(B.s, T.at(-1).s - d), T.at(-1).s);
       const other = this.riders.find((o) => o !== r && o.riding && o.freeze <= 0 && o.carry > 0 && o.trail.length > 4 && Math.hypot(B.x - o.x, B.z - o.z) < Math.min(8, d - 1.5) && !(c.swap > this.time) && !(this.handT > this.time));
@@ -97,19 +99,30 @@ export class Match {
   }
 
   // ------------------------------------------------------------ Bots
+  /** Cada bot aspira a unos puntos según los tuyos: si va por detrás corre y arriesga más; si va muy por delante, afloja. */
+  #adapt(r) {
+    const b = r.bot, me = this.M.me, have = (q) => q.banked + q.carry * 0.7, goal = Math.max(have(me), (MATCH.seconds - this.M.t) * (1.5 + 3 * this.M.level)) * b.aim * (0.7 + 0.6 * this.M.level) + 80;
+    b.skill = clamp(0.25 + this.M.level * 0.45 + (goal - have(r)) / 900, 0.05, 1); b.pace = 5.7 + 1.2 * b.skill; b.nerve = 260 + 620 * b.skill * (0.7 + 0.6 * this.R()) + clamp((goal - have(r)) * 0.3, 0, 800);
+    if ((b.laneT = (b.laneT || 0) - 2) <= 0) { b.laneT = 4 + this.R() * 6; b.lane = this.R() < b.skill * 0.9 ? -1.35 : 0.7; }
+  }
+  #hunted(r) { return this.cops.some((c) => c.target === r && !c.leaving && Math.hypot(c.body.x - r.x, c.body.z - r.z) < 45); }
   #plan(r) {
     const b = r.bot, C = this.city, left = this.M.t; let to = null; b.station = null;
-    if (r.carry > b.nerve || (r.carry > 40 && left < 45) || (r.level > 1 && r.carry > b.nerve * 0.5)) { const s = this.net.stations.filter((q) => q.free > 0 && q.out).sort((p, q) => Math.hypot(p.x - r.x, p.z - r.z) - Math.hypot(q.x - r.x, q.z - r.z))[0]; if (s) { b.station = s; to = { x: s.x - s.out.x * 1.8, z: s.z - s.out.z * 1.8 }; } }
+    if (r.carry > b.nerve || (r.carry > 40 && left < 45) || (r.carry > 200 && this.#hunted(r))) { const s = this.net.stations.filter((q) => q.free > 0 && q.out).sort((p, q) => Math.hypot(p.x - r.x, p.z - r.z) - Math.hypot(q.x - r.x, q.z - r.z))[0]; if (s) { b.station = s; to = { x: s.x - s.out.x * 1.8, z: s.z - s.out.z * 1.8 }; } }
+    if (!to && this.R() < 0.3 + b.skill * 0.6) { // los que van en serio buscan cruces con semáforo
+      this.lit ||= this.city.edges.filter((e) => e.drive).flatMap((e) => [false, true].filter((v) => (e.drive & (v ? 2 : 1)) && this.life.lightFor(e, v) !== null).map((v) => C.nodes[v ? e.a : e.b]));
+      const P = this.M.me; for (let k = 0; k < 14 && !to; k++) { const n = this.lit[(this.R() * this.lit.length) | 0], m = Math.hypot(n.x - r.x, n.z - r.z); if (m > 80 && m < 380 && Math.hypot(n.x - P.x, n.z - P.z) < 330) to = n; }
+    }
     if (!to) { const P = this.M.me; for (let k = 0; k < 12 && !to; k++) { const n = C.nodes[(this.R() * C.nodes.length) | 0], d = Math.hypot(n.x - P.x, n.z - P.z), m = Math.hypot(n.x - r.x, n.z - r.z); if (d < 260 && m > 90 && m < 420) to = n; } to ||= C.nodes[(this.R() * C.nodes.length) | 0]; }
     const q = C.route({ x: r.x, z: r.z }, to); let s = 0; b.path = q ? q.points.map((p, i, a) => { if (i) s += Math.hypot(p.x - a[i - 1].x, p.z - a[i - 1].z); return { x: p.x, z: p.z, s }; }) : null; r.body.s = 0; r.body.i = 1; b.wait = q ? 0 : 1;
   }
   #bot(r, dt) {
     const b = r.bot, B = r.body; if (b.wait > 0) { b.wait -= dt; B.stop(dt); return; }
     // si se le pone interesante guardar, cambia de planes
-    b.think = (b.think ?? 2) - dt; if (b.think <= 0) { b.think = 2 + this.R() * 2; if (!b.station && b.path && (r.carry > b.nerve || (this.M.t < 45 && r.carry > 40))) b.path = null; if (b.station && !b.station.free) b.path = null; }
+    b.think = (b.think ?? 2) - dt; if (b.think <= 0) { b.think = 2; this.#adapt(r); if (!b.station && b.path && (r.carry > b.nerve || (r.carry > 200 && this.#hunted(r)) || (this.M.t < 45 && r.carry > 40))) b.path = null; if (b.station && !b.station.free) b.path = null; }
     if (!b.path) { if (this.planned) return; this.planned = true; this.#plan(r); return; } // como mucho una ruta por cuadro
-    const rest = B.follow(dt, b.path, b.station && b.path.at(-1).s - B.s < 9 ? 3 : b.pace, this.life.cars);
-    if (rest < (b.station ? 2.2 : 6)) { const s = b.station; b.path = null; b.station = null; if (s && this.net.botDock(s)) { this.#bank(r, s); b.wait = 3.5; b.nerve *= 0.85 + this.R() * 0.4; } }
+    const rest = B.follow(dt, b.path, b.station && b.path.at(-1).s - B.s < 9 ? 3 : b.pace, this.life.cars, b.lane);
+    if (rest < (b.station ? 2.2 : 6)) { const s = b.station; b.path = null; b.station = null; if (s && this.net.botDock(s)) { this.#bank(r, s); b.wait = 3.5 - 1.5 * b.skill; } }
     // adelantamientos del bot
     const hx = Math.cos(B.h), hz = -Math.sin(B.h); b.seen ||= new Map(); for (const c of this.life.cars) { if (!c.on || Math.abs(c.x - B.x) > 14 || Math.abs(c.z - B.z) > 14) continue; const f = (c.x - B.x) * hx + (c.z - B.z) * hz, l = Math.abs(-(c.x - B.x) * hz + (c.z - B.z) * hx), was = b.seen.get(c); b.seen.set(c, f); if (was > 0 && f <= 0 && l < 3.4 && !((c.passT ||= {})[r.id] > this.time)) { c.passT[r.id] = this.time + 6; this.#pass(r, l - c.kind.w - 0.34, Math.cos(c.h - B.h) < 0); } }
   }

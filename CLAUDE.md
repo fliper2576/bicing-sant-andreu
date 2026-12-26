@@ -104,10 +104,13 @@ En llano o subida la bici nunca pasa de 25 km/h; en bajada el tope sube con la p
 
 ## Partida rápida
 
+El juego empieza siempre en modo libre. Al desbloquear una Bicing, `matchUi.js` ofrece el reto y pregunta contra quién («con amigos» está visible pero desactivado). El botón «Reto» (tecla `R`) lo abre en cualquier momento yendo en bici.
+
 Cinco minutos (`MATCH` en `config.js`), cinco ciclistas. Saltarse un rojo, ir en dirección contraria, adelantar rozando o ir por la acera da puntos; encadenar sube el multiplicador hasta ×5. Los puntos están **en juego** (`carry`) hasta que se ancla la bici en una estación con hueco (`banked`); si la policía te retiene, se pierden. Gana quien más tenga guardado.
 
-- `state.match` lo escribe solo `match.js`: `{ on, phase: 'off' | 'count' | 'play' | 'end', t, count, frozen, riders, cops, me, rank, siren, copDistance, best }`. Con `frozen` la bici frena y no obedece.
+- `state.match` lo escribe solo `match.js`: `{ on, phase: 'off' | 'count' | 'play' | 'end', t, count, frozen, riders, cops, me, rank, siren, copDistance, best, level }`. Con `frozen` la bici frena y no obedece.
 - Un `rider` es igual para ti, para un bot y, más adelante, para un amigo en línea: mismos campos y mismas reglas (`#rules`, `#pass`, `#bank`, `#bust`). Quien no eres tú tiene un `body` (`Rival`). Para jugar en red, sustituye el `bot` por posiciones recibidas.
+- **Bots adaptativos** (`#adapt`): cada uno aspira a un múltiplo de tus puntos (`AIMS`), y cada 2 s ajusta velocidad, riesgo y cuándo guardar según lo lejos que esté. `level` (0 a 1, en `localStorage`) sube al ganar tú y baja al perder. Nunca se les regalan puntos.
 - La policía sigue el rastro (`trail`) del ciclista, frena donde él se la jugó (`risk`) y cambia de objetivo si pasa pegada a otro.
 - En la partida las estaciones empiezan con 1 a 3 huecos que no se liberan (`network.matchMode`), el alquiler es gratis y los semáforos tienden a ponerse en rojo al acercarte (`life.redden`).
 

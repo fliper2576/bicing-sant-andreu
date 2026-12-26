@@ -10,7 +10,7 @@ state.quality = QUALITY[stored] ? stored : weak ? 'fluid' : 'ultra';
 
 const ui = document.getElementById('ui');
 let begin = () => {};
-const start = new StartScreen(ui, (mode) => begin(mode));
+const start = new StartScreen(ui, () => begin());
 
 async function boot() {
   if (!document.createElement('canvas').getContext('webgl2')) throw new Error('Tu navegador no ofrece WebGL 2. Prueba con una versión reciente de Chrome, Edge, Firefox o Safari y la aceleración por hardware activada.');
@@ -53,7 +53,7 @@ async function boot() {
   const orbitCam = (dt) => { orbit += dt * 0.045; const c = engine.camera, r = 142; if (c.fov !== 46) { c.fov = 46; c.updateProjectionMatrix(); } c.position.set(focus.x + Math.cos(orbit) * r, 66 + Math.sin(orbit * 0.7) * 10, focus.z + Math.sin(orbit) * r); c.up.set(0, 1, 0); c.lookAt(focus.x - Math.sin(orbit) * 22, 17, focus.z + Math.cos(orbit) * 22); };
   orbitCam(0); me.human.root.visible = true; world.update(focus.x, focus.z, 2); furniture.update(focus.x, focus.z, 2); engine.update(0.016, focus);
 
-  begin = (mode = 'free') => { if (state.started) return; state.started = true; start.hide(); hud.show(); audio.start(); if (!pad) me.lock(); bus.emit(EV.GAME_STARTED, {}); if (mode === 'match') { bus.emit(EV.MATCH_START, {}); return; } setTimeout(() => bus.emit(EV.TOAST, { text: pad ? 'Abre Movi para localizar una Bicing cerca' : 'Abre Movi con M para localizar una Bicing cerca', kind: 'info', ms: 6000 }), 900); };
+  begin = () => { if (state.started) return; state.started = true; start.hide(); hud.show(); audio.start(); if (!pad) me.lock(); bus.emit(EV.GAME_STARTED, {}); setTimeout(() => bus.emit(EV.TOAST, { text: pad ? 'Abre Movi para localizar una Bicing cerca' : 'Abre Movi con M para localizar una Bicing cerca', kind: 'info', ms: 6000 }), 900); };
 
   let last = performance.now(), acc = 0;
   const frame = (now, forced = null) => {
@@ -68,7 +68,7 @@ async function boot() {
   };
   document.addEventListener('visibilitychange', () => { audio.setPaused(document.hidden); last = performance.now(); });
   engine.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); bus.emit(EV.TOAST, { text: 'La tarjeta gráfica ha reiniciado el contexto. Recarga la página.', kind: 'warn', ms: 20000 }); });
-  if (params.has('manual')) globalThis.__game = { frame, begin: (m) => begin(m), match, THREE, city, engine, network, world, furniture, life, me, hud, phone, audio, bus, state, EV, VERSION }; // pruebas automáticas
+  if (params.has('manual')) globalThis.__game = { frame, begin: () => begin(), match, THREE, city, engine, network, world, furniture, life, me, hud, phone, audio, bus, state, EV, VERSION }; // pruebas automáticas
   else engine.renderer.setAnimationLoop((t) => frame(t ?? performance.now()));
   start.ready(`${city.buildings.length.toLocaleString('es-ES')} edificios, ${network.stations.length} estaciones Bicing. Mapa: ${city.source}`);
   engine.loadCommons().catch(() => {});

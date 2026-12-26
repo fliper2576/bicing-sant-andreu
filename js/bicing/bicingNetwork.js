@@ -147,7 +147,7 @@ export class BicingNetwork {
   // ------------------------------------------------------------ Partida
   /** Bici prestada en la salida de una partida, sin pasar por una estación. */
   lend(p, h) {
-    if (state.bike) return; const type = store.getItem(STORAGE.bikeType) === 'mechanical' ? 'mechanical' : 'electric', bike = { ...this.#bike(type), battery: type === 'electric' ? 100 : 0 }; this.active = bike;
+    if (state.bike) { if (state.bike.type === 'electric') state.bike.battery = this.active.battery = 100; return; } const type = store.getItem(STORAGE.bikeType) === 'mechanical' ? 'mechanical' : 'electric', bike = { ...this.#bike(type), battery: type === 'electric' ? 100 : 0 }; this.active = bike;
     state.ride = { startedAt: Date.now(), seconds: 0, distance: 0, fromId: null, type }; bus.emit(EV.BIKE_UNLOCKED, { stationId: null, bike, position: { x: p.x, y: 0, z: p.z }, heading: h });
   }
   /** En partida cada estación tiene muy pocos huecos y no vuelven a quedar libres: quien llega antes, guarda. */

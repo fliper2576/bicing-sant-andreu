@@ -5,7 +5,7 @@ Mundo abierto en 3D de Sant Andreu del Palomar (Barcelona) que se juega en el na
 Sin instalación, sin backend y sin claves obligatorias. Necesita un navegador reciente con WebGL 2 y conexión (Three.js se carga desde un CDN).
 
 
-**Partida rápida:** cinco minutos contra cuatro bots. Sáltate semáforos, ve en dirección contraria y adelanta rozando para sumar; ancla la bici en una estación para guardar los puntos antes de que te pille la policía.
+**Reto:** el juego empieza en modo libre. Al coger una Bicing puedes iniciar un reto de cinco minutos contra cuatro bots que se adaptan a tu nivel. Sáltate semáforos, ve en dirección contraria y adelanta rozando para sumar; ancla la bici en una estación para guardar los puntos antes de que te pille la policía.
 
 ## Jugar en local
 

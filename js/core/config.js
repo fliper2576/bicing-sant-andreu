@@ -76,12 +76,12 @@ export const QUALITY = Object.freeze({
   ultra: {
     label: 'Ultra GTA VI', pixelRatio: 1.75, shadowMap: 4096, shadowRange: 95, msaa: 4, bloom: true,
     facadeRes: 1024, signRes: 4096, anisotropy: 12, buildingRange: 1500, detailRange: 190, propRange: 260,
-    treeCards: 90, cars: 46, pedestrians: 38, pointLights: 6, minScale: 0.7,
+    treeCards: 90, cars: 78, pedestrians: 38, pointLights: 6, minScale: 0.7,
   },
   fluid: {
     label: '60 FPS Fluido', pixelRatio: 1, shadowMap: 2048, shadowRange: 60, msaa: 0, bloom: true,
     facadeRes: 512, signRes: 2048, anisotropy: 4, buildingRange: 700, detailRange: 90, propRange: 140,
-    treeCards: 44, cars: 24, pedestrians: 16, pointLights: 2, minScale: 0.55,
+    treeCards: 44, cars: 46, pedestrians: 16, pointLights: 2, minScale: 0.55,
   },
 });
 
@@ -130,14 +130,14 @@ export const BIKE = Object.freeze({
 // Tarifas orientativas del abono anual de tarifa plana de Bicing (consulta bicing.barcelona).
 export const TARIFF = Object.freeze({ mechFirst: 0, elecFirst: 0.35, mechExtra: 0.70, elecExtra: 0.90, startBalance: 20 });
 // Tráfico mientras se va en bici (m/s): los coches del mismo sentido van más lentos que la bici para poder adelantarlos.
-export const TRAFFIC = Object.freeze({ slowest: 2.9, fastest: 4.3, bus: 2.8, oncoming: 8.3, giveWay: 0.7, near: 62, far: 165, spacing: 19, ahead: 6 });
+export const TRAFFIC = Object.freeze({ slowest: 2.9, fastest: 4.3, bus: 2.8, oncoming: 8.3, giveWay: 0.7, near: 62, far: 175, spacing: 12.5, ahead: 13, against: 0.42 });
 // Partida rápida. copSpeed en m/s; copGap = metros por detrás a los que aparece la policía; grab = segundos pegada a ti para multarte.
-export const MATCH = Object.freeze({ seconds: 300, chain: 9, maxMult: 5, copSpeed: 6.75, copGap: 62, reach: 2.6, grab: 1.4, bustPause: 3.2, slots: [1, 3] });
+export const MATCH = Object.freeze({ seconds: 300, chain: 9, maxMult: 5, copSpeed: 6.75, copGap: 62, reach: 2.6, grab: 1.4, bustPause: 3.2, slots: [1, 3], level: 0.5 }); // level: dificultad inicial de los bots (0 a 1); luego se ajusta sola con cada resultado
 export const CO2_KG_PER_KM = 0.12; // coche urbano medio
 
 export const FLEET = Object.freeze({ stations: 558, bikes: 8000, electricRatio: 0.625, meanBikes: 14.3 });
 
-export const STORAGE = Object.freeze({ bikeType: 'bsa.bikeType', best: 'bsa.best', key: 'bsa.gmapsKey', quality: 'bsa.quality', balance: 'bsa.balance', stats: 'bsa.stats' });
+export const STORAGE = Object.freeze({ bikeType: 'bsa.bikeType', best: 'bsa.best', level: 'bsa.level', key: 'bsa.gmapsKey', quality: 'bsa.quality', balance: 'bsa.balance', stats: 'bsa.stats' });
 
 // ---------------------------------------------------------------- Utilidades
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -178,7 +178,7 @@ export async function fetchTimeout(url, ms = 8000, options = {}) {
 }
 
 /** Ajustes extra en teléfonos: más nitidez (la pantalla es pequeña) y menos carga de sombras y vegetación. */
-export const MOBILE = Object.freeze({ pixelRatio: 1.5, shadowMap: 1024, shadowRange: 45, treeCards: 32, treeFar: 420, cars: 18, pedestrians: 12, minScale: 0.55 });
+export const MOBILE = Object.freeze({ pixelRatio: 1.5, shadowMap: 1024, shadowRange: 45, treeCards: 32, treeFar: 420, cars: 36, pedestrians: 12, minScale: 0.55 });
 
 // ---------------------------------------------------------------- Almacenamiento
 /** localStorage tolerante: en navegación privada o dentro de un marco aislado puede lanzar, y el juego debe seguir. */

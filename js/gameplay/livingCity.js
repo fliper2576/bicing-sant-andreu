@@ -109,7 +109,7 @@ export class LivingCity {
   #spawnAhead(c, px, pz) {
     for (let t = 0; t < 8; t++) {
       const D = TRAFFIC.near + this.R() * (TRAFFIC.far - TRAFFIC.near), r = this.road.find((q) => D >= q.from && D < q.from + q.e.len); if (!r || (c.kind.id === 'bus' && WEIGHT[r.e.cls] < 5)) continue;
-      const against = r.e.drive === 3 ? this.R() < 0.3 : !(r.e.drive & (r.rev ? 2 : 1)), rev = against ? !r.rev : r.rev, s = against ? r.e.len - (D - r.from) : D - r.from, p = this.city.along(r.e, rev ? r.e.len - s : s);
+      const against = r.e.drive === 3 ? this.R() < TRAFFIC.against : !(r.e.drive & (r.rev ? 2 : 1)), rev = against ? !r.rev : r.rev, s = against ? r.e.len - (D - r.from) : D - r.from, p = this.city.along(r.e, rev ? r.e.len - s : s);
       if (Math.hypot(p.x - px, p.z - pz) < TRAFFIC.near * 0.8 || this.cars.some((o) => o.on && Math.hypot(o.x - p.x, o.z - p.z) < TRAFFIC.spacing)) continue;
       return this.#place2(c, r.e, rev, s, this.#off(r.e, rev), 3.5);
     }

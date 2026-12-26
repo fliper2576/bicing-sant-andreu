@@ -22,19 +22,19 @@ export class StartScreen {
   constructor(root, onStart) {
     this.input = h('input', { id: 'gkey', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Pega aquí tu clave (AIza…)', value: savedKey() });
     this.seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Rendimiento' }, Object.entries(QUALITY).map(([k, q]) => h('button', { type: 'button', 'aria-pressed': String(k === state.quality), onclick: () => this.#quality(k) }, q.label)));
-    this.bar = h('i'); this.text = h('div', { class: 'load__t', role: 'status' }, 'Preparando el barrio'); this.go = h('button', { class: 'go', disabled: true, onclick: () => { saveKey(this.input.value); onStart('match'); } }, 'Cargando Sant Andreu'); this.free = h('button', { class: 'cta free', disabled: true, onclick: () => { saveKey(this.input.value); onStart('free'); } }, 'Pasear sin partida');
+    this.bar = h('i'); this.text = h('div', { class: 'load__t', role: 'status' }, 'Preparando el barrio'); this.go = h('button', { class: 'go', disabled: true, onclick: () => { saveKey(this.input.value); onStart(); } }, 'Cargando Sant Andreu');
     this.box = h('div', { class: 'start__in' },
       h('h1', {}, h('span', {}, 'Bicing'), h('span', { class: 'hot' }, 'Sant Andreu')),
-      h('p', { class: 'lead' }, 'Cinco minutos para saltarte todas las normas en bici. Ancla en una estación para guardar los puntos antes de que te pille la policía.'),
+      h('p', { class: 'lead' }, 'Muévete libre por el barrio. Coge una Bicing y, cuando quieras, inicia un reto: cinco minutos para saltarte todas las normas sin que te pille la policía.'),
       h('details', { open: !!this.input.value }, h('summary', {}, 'Street View con tu clave de Google (opcional)'), h('div', { class: 'field' }, h('label', { for: 'gkey' }, 'Google Maps API Key (Opcional — Activa Street View 1:1)'), this.input, h('small', {}, 'Se guarda solo en este navegador y proyecta Street View real sobre las fachadas. Sin clave, el juego funciona completo.'))),
       h('div', { class: 'field' }, h('label', {}, 'Rendimiento'), this.seg),
-      h('div', { class: 'load', 'aria-hidden': 'true' }, this.bar), this.text, this.go, this.free,
+      h('div', { class: 'load', 'aria-hidden': 'true' }, this.bar), this.text, this.go,
       h('p', { class: 'credits' }, 'Mapa © ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap contributors'), ' (ODbL), Overture Maps. Aceras, aparcamiento, árboles y cotas: ICGC (ortofoto 2025). Bicis: CityBikes. Fotos: Wikimedia Commons. Proyecto no oficial, sin relación con Bicing, B:SM ni Rockstar Games.'));
     this.el = h('section', { class: 'start' }, this.box); root.append(this.el);
   }
   #quality(k) { if (k === state.quality) return; store.setItem(STORAGE.quality, k); saveKey(this.input.value); location.reload(); }
   progress(p, text) { this.bar.style.width = `${Math.round(p * 100)}%`; this.text.textContent = `${text} · ${Math.round(p * 100)} %`; }
-  ready(text) { this.bar.style.width = '100%'; this.text.textContent = text; this.go.disabled = this.free.disabled = false; this.go.textContent = 'JUGAR CONTRA BOTS'; }
+  ready(text) { this.bar.style.width = '100%'; this.text.textContent = text; this.go.disabled = false; this.go.textContent = 'JUGAR'; }
   fail(msg) { this.text.textContent = ''; this.go.textContent = 'No se ha podido cargar'; this.box.append(h('p', { class: 'fatal', role: 'alert' }, msg)); }
   hide() { this.el.classList.add('off'); }
 }
