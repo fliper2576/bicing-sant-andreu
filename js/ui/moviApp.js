@@ -17,7 +17,7 @@ export class MoviApp {
     addEventListener('keydown', (e) => { if (!state.started || /INPUT/.test(e.target.tagName)) return; if (e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.toggle(); } if (e.code === 'Escape' && state.phoneOpen) this.toggle(false); });
     this.#pan(); this.#stats({ live: state.live, city: network.cityStats });
     bus.on(EV.LIVE_STATUS, (d) => this.#stats(d)); bus.on(EV.STATION_UPDATED, ({ station }) => { if (!state.phoneOpen) return; if (this.tab === 'map' && this.sel === station.id) this.render(); });
-    bus.on(EV.BIKE_UNLOCKED, () => { this.summary = null; this.sel = null; setTimeout(() => this.toggle(false), 350); }); bus.on(EV.BIKE_DOCKED, ({ summary }) => { this.summary = summary; this.tab = 'ride'; setTimeout(() => this.toggle(true), 500); });
+    bus.on(EV.BIKE_UNLOCKED, () => { this.summary = null; this.sel = null; setTimeout(() => this.toggle(false), 350); }); bus.on(EV.BIKE_DOCKED, ({ summary }) => { if (state.match?.on) return; this.summary = summary; this.tab = 'ride'; setTimeout(() => this.toggle(true), 500); });
     bus.on(EV.NFC, () => { if (!state.phoneOpen) return; const n = h('div', { class: 'nfc' }, h('i'), 'Conectando con el anclaje'); this.screen.append(n); setTimeout(() => n.remove(), 720); }); bus.on(EV.VISUAL_MODE, () => { if (state.phoneOpen && this.tab === 'map' && this.sel) this.render(); });
   }
 

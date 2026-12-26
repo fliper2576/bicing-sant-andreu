@@ -86,7 +86,7 @@ export function bikeInstanceGeometry(type) {
 }
 
 export class Bike {
-  constructor(type) {
+  constructor(type, { light = true } = {}) { // light: foco real del faro, solo en la bici del jugador
     this.type = type; const e = type === 'electric', M = matBike, mk = (g, p) => { const m = new THREE.Mesh(g, M); m.castShadow = m.receiveShadow = true; p.add(m); return m; };
     this.root = new THREE.Group(); this.lean = new THREE.Group(); this.root.add(this.lean);
     mk(merge(frameParts(e, false)), this.lean);
@@ -105,7 +105,7 @@ export class Bike {
     this.front = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dc, emissiveIntensity: 1.5 }); this.rear = new THREE.MeshStandardMaterial({ color: 0x7a0b10, emissive: 0xff1418, emissiveIntensity: 1.5 });
     const lf = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 8), this.front); lf.position.set(0.54, 0.735, 0); local.add(lf);
     const lr = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.04, 0.066), this.rear); lr.position.set(-0.914, 0.50, 0); this.lean.add(lr);
-    this.beam = new THREE.SpotLight(0xfff1d6, 0, 26, 0.42, 0.6, 1.3); this.beam.position.set(0.56, 0.735, 0); this.beam.target.position.set(7, 0, 0); local.add(this.beam, this.beam.target);
+    this.beam = new THREE.SpotLight(0xfff1d6, 0, 26, 0.42, 0.6, 1.3); this.beam.position.set(0.56, 0.735, 0); this.beam.target.position.set(7, 0, 0); if (light) local.add(this.beam, this.beam.target);
     this.angle = 0; this.spin = 0;
   }
   /** Avanza las piezas móviles. cadence en rad/s; steer y lean en radianes. */

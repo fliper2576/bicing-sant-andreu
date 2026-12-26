@@ -17,6 +17,16 @@ export const EV = Object.freeze({
   HORN: 'HORN',                                 // { x, z, kind }
   STEP: 'STEP',                                 // { run }
   VEHICLE_PASSED: 'VEHICLE_PASSED',             // { x, z, kind, gap, side, oncoming, rel }
+  // Partida rápida
+  MATCH_START: 'MATCH_START',                   // {} petición de la interfaz
+  MATCH_LEAVE: 'MATCH_LEAVE',                   // {} petición de la interfaz: volver a pasear
+  MATCH_STARTED: 'MATCH_STARTED',               // { riders }
+  MATCH_ENDED: 'MATCH_ENDED',                   // { ranking, me, record, best }
+  INFRACTION: 'INFRACTION',                     // { kind, label, points, mult, stream } solo del jugador
+  POINTS_BANKED: 'POINTS_BANKED',               // { rider, points, station }
+  BUSTED: 'BUSTED',                             // { rider, lost }
+  TICK: 'TICK',                                 // { go } cuenta atrás
+  POLICE: 'POLICE',                             // { level, from?, to? }
   BUMP: 'BUMP',                                 // { strength }
   PHOTOS_READY: 'PHOTOS_READY',                 // { photos }
   // Red Bicing -> resto
@@ -71,5 +81,6 @@ export const state = {
   route: null,           // { points:[{x,z}], length, target:{ stationId, label, x, z } }
   live: false,
   balance: 0,
+  match: null,           // Dev A (match.js): { on, phase, t, frozen, me, riders, cops, rank, siren, copDistance }
   quality: 'ultra',
 };

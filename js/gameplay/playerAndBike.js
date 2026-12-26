@@ -59,8 +59,8 @@ export class PlayerAndBike {
   }
   lock() { try { const p = this.canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* sin Pointer Lock queda el arrastre y las flechas */ } }
   toggleView() { this.view = this.view === 'third' ? 'first' : 'third'; state.player.view = this.view; this.camInit = false; if (this.view === 'first') this.yaw = this.heading; bus.emit(EV.CAMERA_CHANGED, { view: this.view }); }
-  #touch() { return state.touch && !state.phoneOpen ? state.touch : { x: 0, y: 0, run: false, brake: false, skid: false }; }
-  #k(...c) { return state.phoneOpen ? 0 : c.some((q) => this.keys.has(q)) ? 1 : 0; }
+  #touch() { return state.touch && !state.phoneOpen && !state.match?.frozen ? state.touch : { x: 0, y: 0, run: false, brake: false, skid: false }; }
+  #k(...c) { return state.phoneOpen || state.match?.frozen ? 0 : c.some((q) => this.keys.has(q)) ? 1 : 0; }
 
   // ------------------------------------------------------------ Montar y desmontar
   #mountBike({ bike, position, heading }) {
@@ -68,6 +68,8 @@ export class PlayerAndBike {
     this.mount = { t: 0, from: { ...this.pos }, to: position, h0: this.heading, h1: heading };
     this.speed = 0; this.steer = this.lean = this.drift = 0; state.player.mode = 'bike'; this.dist = 4.4;
   }
+  /** Recoloca al jugador (salida de una partida). */
+  place(x, z, h) { Object.assign(this.pos, { x, z }); this.heading = this.yaw = h; this.pitch = -0.1; this.speed = this.steer = this.lean = this.drift = 0; this.vel = { x: 0, z: 0 }; this.mount = null; this.stamina = 100; this.exhausted = false; this.camInit = false; if (this.bikeData?.type === 'electric') this.bikeData.battery = 100; }
   #leaveBike({ position }) {
     if (!this.bike) return;
     this.bike.dispose(); this.bike = null; this.bikeData = null; state.bike = null; state.player.mode = 'walk'; this.speed = 0; this.vel = { x: 0, z: 0 }; this.dist = 3.4; this.mount = null;
@@ -124,6 +126,7 @@ export class PlayerAndBike {
     let F = (P * taper) / Math.max(this.speed, 1.15) - BIKE.drag * this.speed * this.speed - BIKE.rolling * soft * BIKE.mass * BIKE.gravity * Math.sign(this.speed) - BIKE.mass * BIKE.gravity * slope;
     this.brakeRamp = damp(this.brakeRamp || 0, brake || skid ? 1 : 0, 7, dt);
     if (this.speed > 0) F -= BIKE.mass * (skid ? BIKE.skidBrake : BIKE.brake) * this.brakeRamp * (brake || skid);
+    if (state.match?.frozen) F -= BIKE.mass * 6;
     if (!throttle && this.speed < 0.4 && Math.abs(slope) < 0.12) F = Math.min(F, 0); // parado no rueda solo
     this.speed = clamp(this.speed + (F / BIKE.mass) * dt, 0, Math.max(cap, this.speed - 4 * dt));
     if (boost && !this.wasBoost && this.speed > 1) this.punch = 1; this.wasBoost = boost;

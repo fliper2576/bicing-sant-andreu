@@ -131,11 +131,13 @@ export const BIKE = Object.freeze({
 export const TARIFF = Object.freeze({ mechFirst: 0, elecFirst: 0.35, mechExtra: 0.70, elecExtra: 0.90, startBalance: 20 });
 // Tráfico mientras se va en bici (m/s): los coches del mismo sentido van más lentos que la bici para poder adelantarlos.
 export const TRAFFIC = Object.freeze({ slowest: 2.9, fastest: 4.3, bus: 2.8, oncoming: 8.3, giveWay: 0.7, near: 62, far: 165, spacing: 19, ahead: 6 });
+// Partida rápida. copSpeed en m/s; copGap = metros por detrás a los que aparece la policía; grab = segundos pegada a ti para multarte.
+export const MATCH = Object.freeze({ seconds: 300, chain: 9, maxMult: 5, copSpeed: 6.75, copGap: 62, reach: 2.6, grab: 1.4, bustPause: 3.2, slots: [1, 3] });
 export const CO2_KG_PER_KM = 0.12; // coche urbano medio
 
 export const FLEET = Object.freeze({ stations: 558, bikes: 8000, electricRatio: 0.625, meanBikes: 14.3 });
 
-export const STORAGE = Object.freeze({ bikeType: 'bsa.bikeType', key: 'bsa.gmapsKey', quality: 'bsa.quality', balance: 'bsa.balance', stats: 'bsa.stats' });
+export const STORAGE = Object.freeze({ bikeType: 'bsa.bikeType', best: 'bsa.best', key: 'bsa.gmapsKey', quality: 'bsa.quality', balance: 'bsa.balance', stats: 'bsa.stats' });
 
 // ---------------------------------------------------------------- Utilidades
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

@@ -35,10 +35,13 @@ No leas `data/sant-andreu.json` (2,9 MB): su formato está documentado en `tools
 | `js/world/googleTiles.js` | Dev A | Photorealistic 3D Tiles y su suelo |
 | `js/gameplay/playerAndBike.js` | Dev A | Controles, cámara, físicas a pie y en bici |
 | `js/gameplay/livingCity.js` | Dev A | Tráfico, semáforos, peatones |
+| `js/gameplay/match.js` | Dev A | Partida rápida: reglas, puntos, policía, bots, clasificación |
+| `js/gameplay/rivals.js` | Dev A | Cuerpo de bots y policías: seguir una ruta, moto, etiqueta con el nombre |
 | `js/gameplay/humanRig.js`, `bikeModel.js`, `vehicleModels.js` | Dev A | Modelos. Dev B usa `bikeModel.js` en los anclajes: avisar antes de cambiar sus exports |
 | `js/bicing/bicingNetwork.js` | Dev B | Estaciones, anclajes 3D, citybik.es, alquiler, tarifas |
 | `js/ui/moviApp.js` | Dev B | Smartphone Movi |
 | `js/ui/hud.js` | Dev B | HUD, minimapa, GPS, pantalla de inicio |
+| `js/ui/matchUi.js` | Dev B | Marcador, avisos y resultado de la partida |
 | `js/ui/touch.js` | Dev B | Palanca y botones táctiles |
 | `js/audio/soundEngine.js` | Dev B | Web Audio procedural |
 | `css/styles.css` | Dev B | Todos los estilos |
@@ -79,6 +82,12 @@ No leas `data/sant-andreu.json` (2,9 MB): su formato está documentado en `tools
 | `BELL`, `HORN`, `STEP`, `BUMP`, `NFC` | Ambos | `{}`, `{ x, z, kind }`, `{ run }`, `{ strength }`, `{}` |
 | `VEHICLE_PASSED` | Dev A | `{ x, z, kind, gap, side, oncoming, rel }`: la bici adelanta a un coche o se cruza con él |
 | `GAME_STARTED`, `PHONE_TOGGLED` | main / Dev B | `{}`, `{ open }` |
+| `MATCH_START` / `MATCH_LEAVE` | Dev B | `{}`: empezar (o repetir) la partida, volver al paseo libre |
+| `MATCH_STARTED` / `MATCH_ENDED` | Dev A | `{ riders }` / `{ ranking, me, record, best }` |
+| `INFRACTION` | Dev A | `{ kind, label, points, mult, stream }`, solo las tuyas. `stream`: suma continua (dirección contraria, acera) |
+| `POINTS_BANKED` / `BUSTED` | Dev A | `{ rider, points, station }` / `{ rider, lost }`, de cualquiera |
+| `POLICE` | Dev A | `{ level, from?, to? }`: empieza a perseguirte, o cambia de objetivo |
+| `TICK` | Dev B | `{ go }`: pitido de la cuenta atrás |
 | `QUALITY_CHANGED` | Dev B | `{ quality }` |
 | `TOAST` | Ambos | `{ text, kind: 'info' \| 'ok' \| 'warn', ms? }` |
 
@@ -92,6 +101,15 @@ No leas `data/sant-andreu.json` (2,9 MB): su formato está documentado en `tools
 En llano o subida la bici nunca pasa de 25 km/h; en bajada el tope sube con la pendiente hasta 30 (`BIKE.limit`, `BIKE.downhill`). La sensación de rapidez sale de la cámara, el desenfoque y el viento, no de mover la bici más deprisa que el velocímetro.
 
 **Adelantar:** mientras se va en bici, los coches del mismo sentido circulan a 10-15 km/h (`TRAFFIC` en `config.js`), se apartan si hay sitio y se reciclan por delante del ciclista para que siempre haya a quién adelantar. Sin tocar la dirección, la bici se alinea sola con la calle.
+
+## Partida rápida
+
+Cinco minutos (`MATCH` en `config.js`), cinco ciclistas. Saltarse un rojo, ir en dirección contraria, adelantar rozando o ir por la acera da puntos; encadenar sube el multiplicador hasta ×5. Los puntos están **en juego** (`carry`) hasta que se ancla la bici en una estación con hueco (`banked`); si la policía te retiene, se pierden. Gana quien más tenga guardado.
+
+- `state.match` lo escribe solo `match.js`: `{ on, phase: 'off' | 'count' | 'play' | 'end', t, count, frozen, riders, cops, me, rank, siren, copDistance, best }`. Con `frozen` la bici frena y no obedece.
+- Un `rider` es igual para ti, para un bot y, más adelante, para un amigo en línea: mismos campos y mismas reglas (`#rules`, `#pass`, `#bank`, `#bust`). Quien no eres tú tiene un `body` (`Rival`). Para jugar en red, sustituye el `bot` por posiciones recibidas.
+- La policía sigue el rastro (`trail`) del ciclista, frena donde él se la jugó (`risk`) y cambia de objetivo si pasa pegada a otro.
+- En la partida las estaciones empiezan con 1 a 3 huecos que no se liberan (`network.matchMode`), el alquiler es gratis y los semáforos tienden a ponerse en rojo al acercarte (`life.redden`).
 
 ## Rendimiento
 

@@ -1,6 +1,6 @@
 // [Dev B] Red Bicing: estaciones reales, BicingLiveSync (CityBikes), ocupación realista, flujo vivo, alquiler y anclajes 3D.
 import * as THREE from 'three';
-import { API, BICING_AREA, CO2_KG_PER_KM, FLEET, STORAGE, TARIFF, clamp, fetchTimeout, rng, wgs84ToWorld, worldToWgs84, store } from '../core/config.js';
+import { API, BICING_AREA, MATCH, CO2_KG_PER_KM, FLEET, STORAGE, TARIFF, clamp, fetchTimeout, rng, wgs84ToWorld, worldToWgs84, store } from '../core/config.js';
 import { bus, state, EV } from '../core/eventBus.js';
 import { box, merge, tube } from '../world/geometry.js';
 import { bikeInstanceGeometry, bikeMaterial } from '../gameplay/bikeModel.js';
@@ -131,20 +131,33 @@ export class BicingNetwork {
 
   unlock({ stationId, type }) {
     const s = this.get(stationId), P = state.player; if (!s || this.busy) return; if (state.bike) return this.#reject('Ya tienes una bici en uso. Devuélvela antes de coger otra.');
-    if (this.distance(s, P.x, P.z) > REACH + 3) return this.#reject(`Acércate a ${s.name} para desbloquear.`); if (state.balance <= 0) return this.#reject('Saldo Movi insuficiente. Recárgalo en la app.');
+    if (this.distance(s, P.x, P.z) > REACH + 3) return this.#reject(`Acércate a ${s.name} para desbloquear.`); if (state.balance <= 0 && !state.match?.on) return this.#reject('Saldo Movi insuficiente. Recárgalo en la app.');
     const pool = s.docks.map((b, i) => ({ b, i })).filter((o) => o.b && (!type || o.b.type === type) && (o.b.type === 'mechanical' || o.b.battery > 8)); if (!pool.length) return this.#reject(type === 'electric' ? 'No quedan eléctricas en esta estación.' : type === 'mechanical' ? 'No quedan mecánicas en esta estación.' : 'Estación vacía. Prueba la siguiente en Movi.');
     // la mejor batería o, en mecánicas, la más cercana al jugador
     const near = (o) => Math.hypot(s.slots[o.i].x - P.x, s.slots[o.i].z - P.z); pool.sort((a, b) => (type === 'electric' ? b.b.battery - a.b.battery : near(a) - near(b))); const { b, i } = pool[0];
     if (type) store.setItem(STORAGE.bikeType, type); this.busy = true; bus.emit(EV.NFC, {});
     setTimeout(() => {
-      this.busy = false; if (state.bike || s.docks[i] !== b) return; s.docks[i] = null; s.touched = performance.now(); this.#recount(s); this.#refresh(s);
+      this.busy = false; if (state.bike || s.docks[i] !== b) return; s.docks[i] = state.match?.on ? this.#bike(b.type) : null; s.touched = performance.now(); this.#recount(s); this.#refresh(s);
       const slot = s.slots[i], back = 2.1, p = { x: slot.x - s.out.x * back, z: slot.z - s.out.z * back }, yaw = P.yaw ?? P.heading, h = Math.cos(yaw - s.a) >= 0 ? s.a : s.a + Math.PI; this.city.collide(p, 0.5);
       state.ride = { startedAt: Date.now(), seconds: 0, distance: 0, fromId: s.id, type: b.type }; const bike = { ...b, battery: b.battery ?? 0 }; this.active = bike;
       bus.emit(EV.BIKE_UNLOCKED, { stationId: s.id, bike, position: { x: p.x, y: 0, z: p.z }, heading: h }); bus.emit(EV.TOAST, { text: `${b.type === 'electric' ? `Bicing eléctrica ${b.id} · ${Math.round(b.battery)} %` : `Bicing mecánica ${b.id}`} desbloqueada`, kind: 'ok' });
     }, 650);
   }
 
-  fare(type, seconds) { const half = Math.max(1, Math.ceil(seconds / 1800)), e = type === 'electric'; return half <= 1 ? (e ? TARIFF.elecFirst : TARIFF.mechFirst) : (e ? TARIFF.elecFirst : TARIFF.mechFirst) + (half - 1) * (e ? TARIFF.elecExtra : TARIFF.mechExtra); }
+  // ------------------------------------------------------------ Partida
+  /** Bici prestada en la salida de una partida, sin pasar por una estación. */
+  lend(p, h) {
+    if (state.bike) return; const type = store.getItem(STORAGE.bikeType) === 'mechanical' ? 'mechanical' : 'electric', bike = { ...this.#bike(type), battery: type === 'electric' ? 100 : 0 }; this.active = bike;
+    state.ride = { startedAt: Date.now(), seconds: 0, distance: 0, fromId: null, type }; bus.emit(EV.BIKE_UNLOCKED, { stationId: null, bike, position: { x: p.x, y: 0, z: p.z }, heading: h });
+  }
+  /** En partida cada estación tiene muy pocos huecos y no vuelven a quedar libres: quien llega antes, guarda. */
+  matchMode(on) {
+    if (on) { for (const s of this.stations) { const n = Math.min(s.capacity - 1, MATCH.slots[0] + ((this.R() * (MATCH.slots[1] - MATCH.slots[0] + 1)) | 0)); this.#fill(s, s.capacity - n, Math.round((s.capacity - n) * FLEET.electricRatio)); this.#refresh(s); } } else if (this.wasMatch) { this.#simulate(new Date().getHours()); if (state.live) this.nextPoll = 1; }
+    this.wasMatch = on;
+  }
+  botDock(s) { const i = s.docks.indexOf(null); if (i < 0) return false; s.docks[i] = this.#bike(this.R() < 0.6 ? 'electric' : 'mechanical'); this.#recount(s); return true; }
+
+  fare(type, seconds) { if (state.match?.on) return 0; const half = Math.max(1, Math.ceil(seconds / 1800)), e = type === 'electric'; return half <= 1 ? (e ? TARIFF.elecFirst : TARIFF.mechFirst) : (e ? TARIFF.elecFirst : TARIFF.mechFirst) + (half - 1) * (e ? TARIFF.elecExtra : TARIFF.mechExtra); }
 
   dock({ stationId }) {
     const s = this.get(stationId), P = state.player, ride = state.ride; if (!s || !state.bike || !ride) return; if (this.distance(s, P.x, P.z) > REACH) return this.#reject('Acércate más a los anclajes.'); if (P.speed > 3.2) return this.#reject('Frena para poder anclar la bici.');
@@ -172,7 +185,7 @@ export class BicingNetwork {
     const P = state.player; if (state.ride) state.ride.seconds += dt;
     let near = null, nd = REACH; for (const s of this.stations) { const d = Math.hypot(s.x - P.x, s.z - P.z); if (s.group) { s.group.visible = d < 210; s.meshM.visible = s.meshE.visible = d < 170; if (s.dirty) this.#refresh(s); } if (d < 40) { const k = this.distance(s, P.x, P.z); if (k < nd) { nd = k; near = s; } } }
     state.nearStation = near; if (this.beam?.visible) this.beam.material.uniforms.t.value += dt;
-    this.nextFlow -= dt; if (this.nextFlow <= 0) { this.nextFlow = 40 + this.R() * 20; if (!state.live) this.#flow(camera); }
+    if (state.match?.on) return; this.nextFlow -= dt; if (this.nextFlow <= 0) { this.nextFlow = 40 + this.R() * 20; if (!state.live) this.#flow(camera); }
     this.nextPoll -= dt; if (this.nextPoll <= 0) { this.nextPoll = state.live ? 60 : 180; this.#poll(); }
   }
 }

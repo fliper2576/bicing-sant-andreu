@@ -27,7 +27,7 @@ export class LivingCity {
   #signals() {
     const C = this.city, N = C.nodes, groups = [];
     for (const i of C.signals) { const g = groups.find((q) => q.some((j) => Math.hypot(N[i].x - N[j].x, N[i].z - N[j].z) < 21)); if (g) g.push(i); else groups.push([i]); }
-    this.sig = new Map(); this.poles = [];
+    this.sig = new Map(); this.poles = []; this.offs = []; // offs: desfase de cada cruce
     const rank = { primary: 4, secondary: 3, tertiary: 2, residential: 1 };
     groups.forEach((g, gi) => {
       const inc = [];
@@ -38,7 +38,7 @@ export class LivingCity {
       if (inc.length < 2) return;
       inc.sort((a, b) => b.k - a.k); const base = inc[0].ang;
       for (const q of inc) {
-        const phase = Math.abs(Math.sin(q.ang - base)) < 0.70 ? 0 : 1, off = (gi * 11) % CYCLE; this.sig.set(`${q.l.e.id}:${q.l.rev ? 1 : 0}`, { phase, off });
+        const phase = Math.abs(Math.sin(q.ang - base)) < 0.70 ? 0 : 1, off = gi; this.offs[gi] = (gi * 11) % CYCLE; this.sig.set(`${q.l.e.id}:${q.l.rev ? 1 : 0}`, { phase, off });
         const s = Math.min(q.l.e.len * 0.5, 7), p = C.along(q.l.e, q.l.rev ? q.l.e.len - s : s), k = q.l.rev ? 1 : -1, tx = p.tx * k, tz = p.tz * k, o = (k > 0 ? q.l.e.kr : q.l.e.kl) + 0.6;
         const P = { x: p.x - tz * o, z: p.z + tx * o }; if (C.collide({ ...P }, 0.3)) { P.x = p.x - tz * (o - 0.7); P.z = p.z + tx * (o - 0.7); }
         this.poles.push({ ...P, a: Math.atan2(tz, -tx), phase, off }); C.addCircle(P.x, P.z, 0.13);
@@ -52,7 +52,13 @@ export class LivingCity {
     this.lens = [3.13, 2.85, 2.57].map((y) => { const o = new THREE.InstancedMesh(lens, new THREE.MeshBasicMaterial({ toneMapped: true }), Math.max(1, this.poles.length)); this.poles.forEach((p, i) => { q.setFromAxisAngle(up, p.a); o.setMatrixAt(i, m.compose(new THREE.Vector3(p.x + Math.cos(p.a) * 0.128, p.y + y, p.z - Math.sin(p.a) * 0.128), q, one)); o.setColorAt(i, new THREE.Color(0)); }); o.computeBoundingSphere(); this.root.add(o); return o; });
   }
   /** 0 verde, 1 ámbar, 2 rojo. */
-  #light(phase, off) { const c = (this.t + off) % CYCLE; if (phase === 0) return c < 17 ? 0 : c < 20 ? 1 : 2; return c >= 22 && c < 33 ? 0 : c >= 33 && c < 36 ? 1 : 2; }
+  #light(phase, off) { const c = (this.t + this.offs[off]) % CYCLE; if (phase === 0) return c < 17 ? 0 : c < 20 ? 1 : 2; return c >= 22 && c < 33 ? 0 : c >= 33 && c < 36 ? 1 : 2; }
+  /** Luz que ve quien recorre la arista `e` (rev = de b a a), o null si ahí no hay semáforo. */
+  lightFor(e, rev) { const s = this.sig.get(`${e.id}:${rev ? 0 : 1}`); return s ? this.#light(s.phase, s.off) : null; }
+  /** Adelanta el ciclo del cruce para que este sentido esté en rojo un buen rato: en la partida los semáforos se ponen en contra. */
+  redden(e, rev) { const s = this.sig.get(`${e.id}:${rev ? 0 : 1}`); if (s) this.offs[s.off] = ((s.phase === 0 ? 20 : 36) - this.t % CYCLE + CYCLE) % CYCLE; }
+  /** Vacía de coches un círculo (salida de la partida). */
+  clear(x, z, r) { for (const c of this.cars) if (c.on && Math.hypot(c.x - x, c.z - z) < r) { c.on = false; c.wait = 3; this.#hide(c); } }
   #updateSignals() {
     const on = [new THREE.Color(9, 0.35, 0.2), new THREE.Color(9, 3.6, 0.25), new THREE.Color(0.3, 7, 2.0)], off = [new THREE.Color(0.10, 0.01, 0.01), new THREE.Color(0.10, 0.05, 0.01), new THREE.Color(0.01, 0.08, 0.03)];
     let dirty = false; this.poles.forEach((p, i) => { const l = this.#light(p.phase, p.off); if (l === p.last) return; p.last = l; dirty = true; [2, 1, 0].forEach((w, k) => this.lens[k].setColorAt(i, (w === l ? on : off)[k])); });
@@ -167,13 +173,13 @@ export class LivingCity {
       const check = (x, z, r, tag) => { const dx = x - c.x, dz = z - c.z, f = dx * hx + dz * hz, l = Math.abs(-dx * hz + dz * hx); if (f > 0 && f < see + S.half + r && l < S.w + r + 0.28 + f * 0.012) { const g = f - S.half - r; if (g < gap) { gap = g; who = tag; } } };
       for (const o of this.cars) if (o !== c && o.on && Math.abs(o.x - c.x) < 34 && Math.abs(o.z - c.z) < 34) { const u = o.kind.half - o.kind.w; for (const w of [-u, 0, u]) check(o.x + Math.cos(o.h) * w, o.z - Math.sin(o.h) * w, o.kind.w, 'car'); }
       // al ciclista que va al lado no se le frena encima: solo cuenta si está de verdad en la trayectoria
-      if (!rider || Math.abs(rider.l) < S.w + (rider.f < S.half + 3 ? 0.3 : 0.55)) check(P.x, P.z, P.mode === 'bike' ? 0.5 : 0.42, 'player'); for (const h of this.peds) if (h.on && Math.abs(h.x - c.x) < 24 && Math.abs(h.z - c.z) < 24) check(h.x, h.z, 0.35, 'ped');
+      if (!rider || Math.abs(rider.l) < S.w + (rider.f < S.half + 3 ? 0.3 : 0.55)) check(P.x, P.z, P.mode === 'bike' ? 0.5 : 0.42, 'player'); for (const r of this.riders || []) if (Math.abs(r.x - c.x) < 24 && Math.abs(r.z - c.z) < 24) check(r.x, r.z, 0.3, 'rider'); for (const h of this.peds) if (h.on && Math.abs(h.x - c.x) < 24 && Math.abs(h.z - c.z) < 24) check(h.x, h.z, 0.35, 'ped');
       const sg = this.sig.get(`${c.e.id}:${c.rev ? 0 : 1}`) || this.sig.get(`${c.e.id}:${c.rev ? 1 : 0}`), node = c.rev ? c.e.a : c.e.b;
       if (sg && this.#inbound(c, node)) { const l = this.#light(sg.phase, sg.off), rest = c.e.len - Math.min(c.e.len * 0.5, 7) - c.s - S.half; if (rest > -1.5 && (l === 2 || (l === 1 && rest > c.v * 0.8)) && rest < gap) { gap = Math.max(0, rest); who = 'light'; } }
       const safe = Math.sqrt(Math.max(0, 2 * 3.6 * (gap - (who === 'light' ? 0.3 : 1.5)))); target = Math.min(target, safe);
       const hard = who === 'player' && gap < 1.5 + c.v * 0.85 && c.v > 1.6, dv = target - c.v; c.v = Math.max(0, c.v + clamp(dv * 2.2, hard ? -9.5 : -5.5, 2.3) * dt); c.brake = dv < -0.4 || c.v < 0.2;
       if (who === 'player' && gap < 7 && (hard || c.v < 0.4) && !(same && P.speed > c.v + 0.5)) { c.honk = (c.honk || 0) - dt; if (c.honk <= 0 && this.hornT <= 0) { bus.emit(EV.HORN, { x: c.x, z: c.z, kind: S.id }); c.honk = hard ? 2.5 : 5 + this.R() * 4; this.hornT = 0.8; } } else c.honk = Math.max(0.15, (c.honk || 0) - dt * 0.2);
-      c.stuck = c.v < 0.15 && who !== 'light' && who !== 'player' ? c.stuck + dt : 0;
+      c.stuck = c.v < 0.15 && who !== 'light' && who !== 'player' && who !== 'rider' ? c.stuck + dt : 0;
       c.s += c.v * dt;
       if (c.s >= c.e.len) { if (!c.next) { c.on = false; c.wait = 1; this.#hide(c); continue; } c.s -= c.e.len; c.e = c.next.e; c.rev = c.next.rev; c.off = this.#off(c.e, c.rev, c.lane); c.next = this.#pick(c); }
       // el morro persigue el carril y el eje trasero lo sigue: giros naturales sin atajar
