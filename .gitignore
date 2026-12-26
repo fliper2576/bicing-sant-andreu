@@ -1,0 +1,22 @@
+# Claves y configuración local: nunca al repositorio
+.env
+.env.*
+*.local.js
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores y temporales
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.tmp
+*.log
+
+# Herramientas (no hacen falta para jugar)
+node_modules/
+__pycache__/
